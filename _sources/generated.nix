@@ -76,15 +76,15 @@
   };
   emacs-egui = {
     pname = "emacs-egui";
-    version = "cbcc900e73b8e0db1f84f52bfde07667279ff8ba";
+    version = "c8ccb21fe7bf4ec2d09ace24d5e54c1d87f935e3";
     src = fetchFromGitHub {
       owner = "nohzafk";
       repo = "emacs-egui";
-      rev = "cbcc900e73b8e0db1f84f52bfde07667279ff8ba";
+      rev = "c8ccb21fe7bf4ec2d09ace24d5e54c1d87f935e3";
       fetchSubmodules = false;
-      sha256 = "sha256-gOJrmzVMPdBpLtwXYf+Seq+71v04FueovsklnVPGS3o=";
+      sha256 = "sha256-FHEbby0kLicnAJLy1SinFZ11hXddCpc/WCnSNNZBRRs=";
     };
-    date = "2026-11-03";
+    date = "2026-11-25";
   };
   emacs-nano-modeline = {
     pname = "emacs-nano-modeline";
