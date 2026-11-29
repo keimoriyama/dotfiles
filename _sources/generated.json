@@ -121,7 +121,7 @@
     },
     "emacs-egui": {
         "cargoLock": null,
-        "date": "2026-11-03",
+        "date": "2026-11-25",
         "extract": null,
         "name": "emacs-egui",
         "passthru": null,
@@ -133,12 +133,12 @@
             "name": null,
             "owner": "nohzafk",
             "repo": "emacs-egui",
-            "rev": "cbcc900e73b8e0db1f84f52bfde07667279ff8ba",
-            "sha256": "sha256-gOJrmzVMPdBpLtwXYf+Seq+71v04FueovsklnVPGS3o=",
+            "rev": "c8ccb21fe7bf4ec2d09ace24d5e54c1d87f935e3",
+            "sha256": "sha256-FHEbby0kLicnAJLy1SinFZ11hXddCpc/WCnSNNZBRRs=",
             "sparseCheckout": [],
             "type": "github"
         },
-        "version": "cbcc900e73b8e0db1f84f52bfde07667279ff8ba"
+        "version": "c8ccb21fe7bf4ec2d09ace24d5e54c1d87f935e3"
     },
     "emacs-nano-modeline": {
         "cargoLock": null,
