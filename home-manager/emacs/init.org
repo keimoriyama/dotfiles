@@ -1969,6 +1969,40 @@ JSON ファイルは ~jq~ で2スペースインデントに整形して表示�
      ("s" YaTeX-make-section "section env")))))
 #+end_src
 
+*** overleaf
+overleaf.com のログインは reCAPTCHA があるので、ブラウザの開発者ツールから
+Cookie ヘッダ (=overleaf_session2=...=) をコピーし、=kei/overleaf-set-cookie= で保存する。
+#+begin_src emacs-lisp
+(defconst kei/overleaf-cookie-file (locate-user-emacs-file "overleaf-cookies")
+  "overleaf.el のセッション Cookie を保存するファイル。")
+
+(with-eval-after-load 'overleaf
+  (setq overleaf-save-cookies
+        (lambda (cookies)
+          (with-file-modes #o600
+            (with-temp-file kei/overleaf-cookie-file
+              (insert cookies)))))
+  (setq overleaf-cookies (overleaf-read-cookies-from-file kei/overleaf-cookie-file)))
+
+(defun kei/overleaf-set-cookie (cookie)
+  "ブラウザからコピーした Overleaf の COOKIE ヘッダ値を保存する。
+overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
+  (interactive (list (read-passwd "Overleaf Cookie (overleaf_session2=... または値のみ): ")))
+  (require 'overleaf)
+  (let* ((cookie (string-trim cookie))
+         (header (if (string-search "=" cookie)
+                     cookie
+                   (concat "overleaf_session2=" cookie))))
+    (funcall overleaf-save-cookies
+             (prin1-to-string `(("overleaf.com" ,header nil)))))
+  (setq overleaf--current-cookies nil)
+  (message "Overleaf の Cookie を保存しました"))
+
+(autoload 'overleaf-command-map "overleaf" nil nil 'keymap)
+(with-eval-after-load 'yatex
+  (keymap-set YaTeX-mode-map "C-c o" 'overleaf-command-map))
+#+end_src
+
 *** flyspell
 #+begin_src emacs-lisp
 (add-hook 'yatex-mode-hook #'flyspell-mode)

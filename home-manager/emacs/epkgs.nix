@@ -56,6 +56,7 @@ in
 
       # langs
       packages.yatex
+      overleaf
       packages.typst-ts-mode
       nix-mode
       rust-mode
