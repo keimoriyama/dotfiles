@@ -73,6 +73,28 @@
     then emacsWithLaunchServicesApp
     else emacsPkgs;
 
+  marimoRendererAssets = pkgs.stdenvNoCC.mkDerivation {
+    pname = "marimo-renderer";
+    version = "0.18.3";
+    src = pkgs.fetchurl {
+      name = "marimo-team.vscode-marimo-0.18.3.vsix";
+      url = "https://open-vsx.org/api/marimo-team/vscode-marimo/0.18.3/file/marimo-team.vscode-marimo-0.18.3.vsix";
+      sha256 = "e36ddf808c7ef60ecc28869f4d96b1904ee1d037488ae655c25098bfb3c1d661";
+    };
+    nativeBuildInputs = [pkgs.unzip];
+    dontUnpack = true;
+    installPhase = ''
+      runHook preInstall
+      mkdir -p "$out" "$TMPDIR/marimo-renderer"
+      unzip -q "$src" "extension/dist/*" "extension/LICENSE.txt" \
+        -d "$TMPDIR/marimo-renderer"
+      cp -R "$TMPDIR/marimo-renderer/extension/dist/." "$out/"
+      install -m 644 "$TMPDIR/marimo-renderer/extension/LICENSE.txt" "$out/LICENSE.txt"
+      test -f "$out/renderer.mjs"
+      runHook postInstall
+    '';
+  };
+
   # emacs-twist/org-babel は別ファイルへの :tangle を扱えないので、
   # yasnippet.org はバッチ Emacs の org-babel-tangle-file でタグルする。
   # :tangle が "~/.emacs.d/snippets/..." へ展開されるよう HOME を
@@ -95,6 +117,7 @@ in {
       // {
         ".emacs.d/init.el".text = tangleOrg ./init.org;
         ".emacs.d/lisp/marimo-renderer.html".source = ./marimo-renderer.html;
+        ".emacs.d/lisp/marimo-renderer-vendor".source = marimoRendererAssets;
         ".emacs.d/lisp/marimo-lsp-compat.py".source = ./marimo-lsp-compat.py;
         ".emacs.d/early-init.el".text = tangleOrg ./early-init.org;
         ".emacs.d/misc/yasnippet.org".source = ./yasnippet.org;
