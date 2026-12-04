@@ -167,49 +167,157 @@
                          (sort (list topic initial) #'string<))))
       (delete-directory root t))))
 
-(ert-deftest agent-review-stages-only-the-selected-hunk ()
-  "Staging one reviewed hunk leaves the other hunk visible."
-  (let ((root (make-temp-file "agent-review-hunks-" t)))
+(ert-deftest agent-review-mark-reviewed-hides-only-the-selected-hunk-without-git ()
+  "Marking one hunk reviewed hides only that hunk and never invokes Git."
+  (let* ((entries (agent-review--parse-diff
+                   (concat "--- a/values.txt\n"
+                           "+++ b/values.txt\n"
+                           "@@ -1 +1 @@\n"
+                           "-old 2\n"
+                           "+new 2\n"
+                           "@@ -18 +18 @@\n"
+                           "-old 18\n"
+                           "+new 18\n")))
+         (hunk (cl-find 'hunk entries :key (lambda (e) (plist-get e :kind))))
+         (s (agent-review--make-session
+             :id "reviewed" :mode 'git :root "/r/"))
+         (agent-review-directory (make-temp-file "agent-review-test-" t)))
     (unwind-protect
-        (progn
-          (agent-review--git root "init" "--quiet")
-          (with-temp-file (expand-file-name "values.txt" root)
-            (insert (mapconcat (lambda (n) (format "line %d" n))
-                               (number-sequence 1 20) "\n") "\n"))
-          (agent-review--git root "add" "values.txt")
-          (agent-review--git root "-c" "user.name=Agent Review"
-                             "-c" "user.email=agent-review@example.invalid"
-                             "-c" "commit.gpgsign=false"
-                             "commit" "--quiet" "-m" "initial")
-          (with-temp-file (expand-file-name "values.txt" root)
-            (let ((lines (mapcar (lambda (n) (format "line %d" n))
-                                 (number-sequence 1 20))))
-              (setf (nth 1 lines) "changed 2"
-                    (nth 17 lines) "changed 18")
-              (insert (string-join lines "\n") "\n")))
-          (let* ((entries (agent-review--git-entries root))
-                 (hunks (cl-remove-if-not
-                         (lambda (e) (eq (plist-get e :kind) 'hunk)) entries))
-                 (first (car hunks)))
-            (should (= (length hunks) 2))
-            (agent-review--git-input
-             root (agent-review--git-hunk-patch
-                   root "values.txt" (plist-get first :text))
-             "apply" "--cached" "-")
-            (let ((unstaged (agent-review--git-entries root))
-                  (staged (agent-review--parse-diff
-                           (agent-review--git root "diff" "--cached"))))
-              (should (equal (mapcar (lambda (e) (plist-get e :text))
-                                     (cl-remove-if-not
-                                      (lambda (e) (memq (plist-get e :kind) '(add del)))
-                                      unstaged))
-                             '("line 18" "changed 18")))
-              (should (equal (mapcar (lambda (e) (plist-get e :text))
-                                     (cl-remove-if-not
-                                      (lambda (e) (memq (plist-get e :kind) '(add del)))
-                                      staged))
-                             '("line 2" "changed 2"))))))
-      (delete-directory root t))))
+        (with-temp-buffer
+          (agent-review-mode)
+          (setq agent-review--session s
+                agent-review--entries-cache entries
+                agent-review--entries-cache-valid t)
+          (setf (agent-review-session-buffer s) (current-buffer))
+          (let ((inhibit-read-only t))
+            (insert (propertize "hunk\n" 'agent-review-hunk hunk)))
+          (goto-char (point-min))
+          (cl-letf (((symbol-function 'agent-review--git)
+                     (lambda (&rest _) (error "Git must not be called"))))
+            (agent-review-mark-reviewed))
+          (should (= (length (agent-review-session-reviewed s)) 1))
+          (should-not (string-match-p (regexp-quote "@@ -1 +1 @@") (buffer-string)))
+          (should-not (string-match-p "new 2" (buffer-string)))
+          (should (string-match-p (regexp-quote "@@ -18 +18 @@") (buffer-string)))
+          (should (string-match-p "new 18" (buffer-string))))
+      (delete-directory agent-review-directory t))))
+
+(ert-deftest agent-review-reviewed-hunk-reappears-when-its-content-changes ()
+  "A content change gives a reviewed hunk a new id and makes it visible again."
+  (let* ((entries (agent-review--parse-diff
+                   (concat "--- a/values.txt\n"
+                           "+++ b/values.txt\n"
+                           "@@ -1 +1 @@\n"
+                           "-old 2\n"
+                           "+new 2\n"
+                           "@@ -18 +18 @@\n"
+                           "-old 18\n"
+                           "+new 18\n")))
+         (hunk (cl-find 'hunk entries :key (lambda (e) (plist-get e :kind))))
+         (key (agent-review--review-key entries "values.txt" hunk))
+         (s (agent-review--make-session :mode 'git :root "/r/" :reviewed (list key)))
+         (changed (copy-tree entries)))
+    (with-temp-buffer
+      (agent-review-mode)
+      (setq agent-review--session s)
+      (should-not
+       (cl-find-if
+        (lambda (e)
+          (and (eq (plist-get e :kind) 'hunk)
+               (string-prefix-p "@@ -1 " (plist-get e :text))))
+        (agent-review--visible-entries entries)))
+      (plist-put (cl-find "new 2" changed
+                          :key (lambda (e) (plist-get e :text)) :test #'equal)
+                 :text "edited 2")
+      (should (cl-find-if
+               (lambda (e)
+                 (and (eq (plist-get e :kind) 'hunk)
+                      (string-prefix-p "@@ -1 " (plist-get e :text))))
+               (agent-review--visible-entries changed))))))
+
+(ert-deftest agent-review-reviewed-file-hides-an-untracked-file ()
+  "A file without hunks is hidden by its whole-file review id."
+  (let* ((entries '((:kind file :file "new.txt" :note "untracked")
+                    (:kind add :file "new.txt" :new 1 :text "new")))
+         (key (agent-review--review-key entries "new.txt"))
+         (s (agent-review--make-session :mode 'git :root "/r/" :reviewed (list key))))
+    (with-temp-buffer
+      (agent-review-mode)
+      (setq agent-review--session s)
+      (should (null (agent-review--visible-entries entries))))))
+
+(ert-deftest agent-review-review-conflict-matches-comments-in-the-range ()
+  "Only open comments in the target hunk or file prevent marking it reviewed."
+  (let* ((entries (agent-review--parse-diff
+                   (concat "--- a/values.txt\n"
+                           "+++ b/values.txt\n"
+                           "@@ -1,3 +1,3 @@\n"
+                           " line 1\n"
+                           "-old 2\n"
+                           "+new 2\n"
+                           " line 3\n"
+                           "@@ -18,3 +18,3 @@\n"
+                           " line 18\n"
+                           "-old 19\n"
+                           "+new 19\n"
+                           " line 20\n")))
+         (hunks (cl-remove-if-not
+                 (lambda (e) (eq (plist-get e :kind) 'hunk)) entries))
+         (first-hunk (car hunks))
+         (second-hunk (cadr hunks))
+         (inside '(:id "inside" :file "values.txt" :side "new"
+                       :start_line 1 :end_line 3))
+         (old-side '(:id "old-side" :file "values.txt" :side "old"
+                         :start_line 2 :end_line 2))
+         (outside '(:id "outside" :file "values.txt" :side "new"
+                        :start_line 19 :end_line 19))
+         (other-file '(:id "other" :file "other.txt" :start_line 2 :end_line 2)))
+    (should (eq (agent-review--review-conflict
+                 (list inside outside) "values.txt" first-hunk entries)
+                inside))
+    (should-not (agent-review--review-conflict
+                 (list inside) "values.txt" second-hunk entries))
+    (should (eq (agent-review--review-conflict
+                 (list old-side) "values.txt" first-hunk entries)
+                old-side))
+    (should-not (agent-review--review-conflict
+                 (list other-file) "values.txt" first-hunk entries))
+    (should-not (agent-review--review-conflict
+                 (list (plist-put (copy-sequence inside) :resolved t))
+                 "values.txt" first-hunk entries))
+    (should-not (agent-review--review-conflict
+                 (list outside) "values.txt" first-hunk entries))
+    (should (eq (agent-review--review-conflict
+                 (list inside outside) "values.txt" nil nil)
+                inside))))
+
+(ert-deftest agent-review-mark-reviewed-refuses-a-commented-hunk-before-saving ()
+  "A commented hunk signals a user error without changing the review session."
+  (let* ((entries (agent-review--parse-diff
+                   (concat "--- a/values.txt\n"
+                           "+++ b/values.txt\n"
+                           "@@ -1 +1 @@\n"
+                           "-old\n"
+                           "+new\n")))
+         (hunk (cl-find 'hunk entries :key (lambda (e) (plist-get e :kind))))
+         (s (agent-review--make-session
+             :mode 'git :root "/r/"
+             :comments '((:id "c_1" :file "values.txt" :side "new"
+                          :start_line 1 :end_line 1))))
+         (changed nil))
+    (with-temp-buffer
+      (agent-review-mode)
+      (setq agent-review--session s)
+      (let ((inhibit-read-only t))
+        (insert (propertize "hunk\n" 'agent-review-hunk hunk)))
+      (goto-char (point-min))
+      (cl-letf (((symbol-function 'agent-review--cached-entries)
+                 (lambda (_) entries))
+                ((symbol-function 'agent-review--changed)
+                 (lambda (&rest _) (setq changed t))))
+        (should-error (agent-review-mark-reviewed) :type 'user-error)
+        (should-not changed)
+        (should-not (agent-review-session-reviewed s))))))
 
 (defun agent-review-tests--comment (start end anchor)
   "Return a comment on START..END anchored on ANCHOR."
@@ -380,7 +488,7 @@
                      (agent-review--session-id 'git "/r/" nil nil "bbbb"))))
 
 (ert-deftest agent-review-session-layout-stays-compatible-across-reloads ()
-  "Adding commit selection does not corrupt sessions created by older code."
+  "Session layout changes preserve buffers and make reviewed ids writable."
   (let* ((buffer (generate-new-buffer " *agent-review-legacy*"))
          (legacy (record 'agent-review-session "old" 'git "/r/" nil
                          1 "reviewing" nil nil nil nil nil buffer))
@@ -388,16 +496,29 @@
                           1 "reviewing" nil nil nil nil nil "deadbeef" buffer)))
     (unwind-protect
         (progn
-          (should (eq (agent-review-session-buffer legacy) buffer))
-          (should-not (agent-review--session-revision legacy))
-          (agent-review--normalize-session-layout interim)
-          (should (eq (agent-review-session-buffer interim) buffer))
-          (should (equal (agent-review--session-revision interim) "deadbeef")))
+          (with-current-buffer buffer
+            (agent-review-mode)
+            (setq agent-review--session legacy))
+          (let ((normalized (agent-review--normalize-session-layout legacy)))
+            (should (eq (agent-review-session-buffer normalized) buffer))
+            (should-not (agent-review--session-revision normalized))
+            (should-not (agent-review--session-reviewed normalized))
+            (setf (agent-review-session-reviewed normalized) '("reviewed-id"))
+            (should (equal (agent-review-session-reviewed normalized)
+                           '("reviewed-id")))
+            (should (eq (buffer-local-value 'agent-review--session buffer) normalized)))
+          (with-current-buffer buffer
+            (setq agent-review--session interim))
+          (let ((normalized (agent-review--normalize-session-layout interim)))
+            (should (eq (agent-review-session-buffer normalized) buffer))
+            (should (equal (agent-review--session-revision normalized) "deadbeef"))
+            (should (eq (buffer-local-value 'agent-review--session buffer) normalized))))
       (kill-buffer buffer))))
 
-(ert-deftest agent-review-mode-binds-staging-and-commit-selection ()
-  "A Git review can stage with s and open the commit picker with S."
-  (should (eq (keymap-lookup agent-review-mode-map "s") #'agent-review-stage))
+(ert-deftest agent-review-mode-binds-reviewed-and-commit-selection ()
+  "A Git review can mark a hunk reviewed with s and open the commit picker with S."
+  (should (eq (keymap-lookup agent-review-mode-map "s")
+              #'agent-review-mark-reviewed))
   (should (eq (keymap-lookup agent-review-mode-map "S")
               #'agent-review-select-commit)))
 
@@ -514,11 +635,12 @@
     (should-not (string-match-p "[Rr]ound" (agent-review--describe s)))))
 
 (ert-deftest agent-review-save-and-load-round-trip ()
-  "A saved session reads back with its comments, replies and snapshots."
+  "A saved session reads back with comments, replies, snapshots and reviewed ids."
   (let* ((agent-review-directory (make-temp-file "agent-review-test-" t))
          (s (agent-review--make-session
              :id "abc123" :mode 'files :root "/r/" :files '("/r/plan.md")
              :revision "0123456789abcdef"
+             :reviewed '("hunk-review-id")
              :round 2 :state "agent"
              :comments '((:id "c_1" :file "plan.md" :side "new" :start_line 1
                           :end_line 1 :anchor "a" :body "日本語" :author "kei"
@@ -538,6 +660,7 @@
             (should (eq (agent-review-session-mode l) 'files))
             (should (equal (agent-review-session-files l) '("/r/plan.md")))
             (should (equal (agent-review-session-revision l) "0123456789abcdef"))
+            (should (equal (agent-review-session-reviewed l) '("hunk-review-id")))
             (should (equal (agent-review-session-round l) 2))
             (should (equal (agent-review-session-comments l)
                            (agent-review-session-comments s)))

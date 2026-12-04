@@ -98,7 +98,7 @@ For example, \"*.out\", \"logs/*\" or \"Cargo.lock\".  No escaping is needed."
                (:constructor agent-review--make-session)
                (:copier nil))
   id mode root files (round 1) (state "reviewing") comments
-  snapshot prev-snapshot prompt approved buffer revision)
+  snapshot prev-snapshot prompt approved buffer revision reviewed)
 
 (defun agent-review--session-revision (s)
   "Return S's selected revision, tolerating sessions made before that slot existed."
@@ -106,21 +106,42 @@ For example, \"*.out\", \"logs/*\" or \"Cargo.lock\".  No escaping is needed."
       (agent-review-session-revision s)
     (args-out-of-range nil)))
 
+(defun agent-review--session-reviewed (s)
+  "Return S's reviewed target ids, tolerating sessions made before that slot existed."
+  (condition-case nil
+      (agent-review-session-reviewed s)
+    (args-out-of-range nil)))
+
 (defvar agent-review--sessions (make-hash-table :test #'equal)
   "Live sessions by id.")
 
 (defun agent-review--normalize-session-layout (s)
-  "Repair S created while the revision slot preceded the buffer slot."
+  "Normalize S after session layout changes and return it."
   (when (and (> (length s) 13)
              (or (bufferp (aref s 13))
                  (and (stringp (aref s 12)) (null (aref s 13)))))
     (let ((revision (aref s 12)))
       (aset s 12 (aref s 13))
       (aset s 13 revision)))
-  s)
+  (let* ((size (length (agent-review--make-session)))
+         (normalized
+          (if (< (length s) size)
+              (apply #'record
+                     (append (cl-loop for i from 0 below (length s)
+                                      collect (aref s i))
+                             (make-list (- size (length s)) nil)))
+            s)))
+    (when-let* ((buf (agent-review-session-buffer normalized)))
+      (when (buffer-live-p buf)
+        (with-current-buffer buf
+          (when (eq agent-review--session s)
+            (setq agent-review--session normalized)))))
+    normalized))
 
 ;; Preserve live sessions across evaluation of a newer version of this file.
-(maphash (lambda (_id s) (agent-review--normalize-session-layout s))
+(maphash (lambda (id s)
+           (puthash id (agent-review--normalize-session-layout s)
+                    agent-review--sessions))
          agent-review--sessions)
 
 (defvar agent-review--reply-watches (make-hash-table :test #'equal)
@@ -406,6 +427,7 @@ Replies to unknown comments and empty replies are dropped."
           :root (agent-review-session-root s)
           :files (vconcat (agent-review-session-files s))
           :revision (agent-review--session-revision s)
+          :reviewed (vconcat (agent-review--session-reviewed s))
           :round (agent-review-session-round s)
           :state (agent-review-session-state s)
           :comments (vconcat (mapcar #'agent-review--comment-json
@@ -429,6 +451,7 @@ Replies to unknown comments and empty replies are dropped."
      :root (plist-get d :root)
      :files (plist-get d :files)
      :revision (plist-get d :revision)
+     :reviewed (plist-get d :reviewed)
      :round (plist-get d :round)
      :state (plist-get d :state)
      :comments (plist-get d :comments)
@@ -540,38 +563,6 @@ A session still waiting for the agent resumes watching for its replies."
           (split-string
            (agent-review--git root "log" "--all" "--format=%H%x09%h %s")
            "\n" t)))
-
-(defun agent-review--git-input (root input &rest args)
-  "Run git with ARGS in ROOT, feeding INPUT to its standard input."
-  (with-temp-buffer
-    (insert input)
-    (let* ((default-directory (file-name-as-directory root))
-           (coding-system-for-read 'utf-8)
-           (coding-system-for-write 'utf-8-unix)
-           (status (apply #'call-process-region (point-min) (point-max)
-                          "git" t '(t nil) nil args)))
-      (unless (eql status 0)
-        (error "agent-review: git %s failed: %s"
-               (string-join args " ") (string-trim (buffer-string)))))))
-
-(defun agent-review--git-hunk-patch (root file heading)
-  "Return FILE's unstaged patch for the hunk whose header is HEADING."
-  (let* ((diff (agent-review--git root "-c" "core.quotePath=false" "diff"
-                                  "--no-color" "--no-ext-diff"
-                                  "--src-prefix=a/" "--dst-prefix=b/"
-                                  "--" file))
-         (lines (split-string diff "\n"))
-         (start (cl-position heading lines :test #'equal))
-         (first-hunk (cl-position-if (lambda (line) (string-prefix-p "@@ " line)) lines))
-         (end (and start
-                   (cl-position-if (lambda (line) (string-prefix-p "@@ " line))
-                                   lines :start (1+ start)))))
-    (unless (and start first-hunk)
-      (user-error "The hunk is no longer present; refresh the review"))
-    (concat (string-join (append (cl-subseq lines 0 first-hunk)
-                                 (cl-subseq lines start end))
-                         "\n")
-            "\n")))
 
 (defun agent-review--git-entries (root &optional revision)
   "Return ROOT's working-tree or selected REVISION entries.
@@ -732,14 +723,69 @@ the faces whether or not font-lock is on in the review buffer."
              (cl-some (lambda (pattern) (agent-review--glob-match-p pattern file))
                       agent-review-hidden-file-globs)))))
 
+(defun agent-review--review-unit (entries file &optional hunk)
+  "Return the entries of FILE, or of HUNK when non-nil, from ENTRIES."
+  (let ((target (or hunk
+                    (cl-find-if
+                     (lambda (entry)
+                       (and (eq (plist-get entry :kind) 'file)
+                            (equal file (plist-get entry :file))))
+                     entries)))
+        in-target)
+    (cl-loop for entry in entries
+             for kind = (plist-get entry :kind)
+             when (eq entry target) do (setq in-target t)
+             when (and in-target (not (eq entry target))
+                       (or (eq kind 'file) (and hunk (eq kind 'hunk))))
+             do (setq in-target nil)
+             when in-target collect entry)))
+
+(defun agent-review--review-key (entries file &optional hunk)
+  "Return a content-based review id for FILE, or HUNK when non-nil."
+  (when-let* ((unit (agent-review--review-unit entries file hunk)))
+    (secure-hash 'sha1 (prin1-to-string unit))))
+
+(defun agent-review--without-reviewed-entries (entries reviewed)
+  "Return ENTRIES without the files and hunks whose ids are in REVIEWED."
+  (if (null reviewed)
+      entries
+    (let (file hide-file hide-hunk result)
+      (dolist (entry entries)
+        (pcase (plist-get entry :kind)
+          ('file
+           (setq file (plist-get entry :file)
+                 hide-file (member (agent-review--review-key entries file) reviewed)
+                 hide-hunk nil))
+          ('hunk
+           (setq hide-hunk
+                 (member (agent-review--review-key entries file entry) reviewed))))
+        (unless (or hide-file hide-hunk)
+          (push entry result)))
+      (let ((visible (nreverse result))
+            (files-with-hunks
+             (delete-dups
+              (cl-loop for entry in entries
+                       when (eq (plist-get entry :kind) 'hunk)
+                       collect (plist-get entry :file)))))
+        (cl-loop for (entry . rest) on visible
+                 unless (and (eq (plist-get entry :kind) 'file)
+                             (member (plist-get entry :file) files-with-hunks)
+                             (or (null rest)
+                                 (eq (plist-get (car rest) :kind) 'file)))
+                 collect entry)))))
+
 (defun agent-review--visible-entries (entries)
-  "Return ENTRIES belonging to files selected in the current review buffer."
-  (cl-remove-if-not
-   (lambda (entry)
-     (if-let* ((file (plist-get entry :file)))
-         (agent-review--file-visible-p file)
-       t))
-   entries))
+  "Return ENTRIES selected for display and not yet marked reviewed."
+  (let ((selected
+         (cl-remove-if-not
+          (lambda (entry)
+            (if-let* ((file (plist-get entry :file)))
+                (agent-review--file-visible-p file)
+              t))
+          entries)))
+    (agent-review--without-reviewed-entries
+     selected (and agent-review--session
+                   (agent-review--session-reviewed agent-review--session)))))
 
 (defun agent-review--review-files (s)
   "Return every file available for selection in session S."
@@ -965,7 +1011,7 @@ the faces whether or not font-lock is on in the review buffer."
             (length (agent-review--unresolved (agent-review-session-comments s)))
             (if (eq (agent-review-session-mode s) 'files) "  d review diff" "")
             (if (eq (agent-review-session-mode s) 'git)
-                "  s stage  S select commit" "")
+                "  s mark reviewed  S select commit" "")
             (if (equal (agent-review-session-state s) "reviewing") "finish" "send again"))))
 
 ;;;; Buffers and file watching
@@ -1579,14 +1625,46 @@ Replies the agent has already written are still taken in."
       (agent-review--display
        (agent-review--open 'git root nil (cdr (assoc choice table)))))))
 
-(defun agent-review-stage ()
-  "Stage the hunk at point, or the whole file when no hunk is available."
+(defun agent-review--review-conflict (comments file hunk entries)
+  "Return an unresolved comment in COMMENTS overlapping the review target.
+The target is all of FILE when HUNK is nil.  Otherwise, use ENTRIES to
+restrict the target to HUNK's old- and new-side lines."
+  (let ((open (cl-remove-if-not
+               (lambda (c) (equal file (plist-get c :file)))
+               (agent-review--unresolved comments))))
+    (if (null hunk)
+        (car open)
+      (let (in-hunk locations)
+        (dolist (entry entries)
+          (let ((kind (plist-get entry :kind)))
+            (cond
+             ((eq entry hunk)
+              (setq in-hunk t))
+             ((and in-hunk (memq kind '(file hunk)))
+              (setq in-hunk nil))
+             ((and in-hunk (memq kind '(ctx add del)))
+              (let ((old (eq kind 'del)))
+                (push (cons (if old "old" "new")
+                            (plist-get entry (if old :old :new)))
+                      locations))))))
+        (cl-find-if
+         (lambda (comment)
+           (let ((start (plist-get comment :start_line))
+                 (end (plist-get comment :end_line))
+                 (side (or (plist-get comment :side) "new")))
+             (cl-some (lambda (location)
+                        (and (equal side (car location))
+                             (<= start (cdr location) end)))
+                      locations)))
+         open)))))
+
+(defun agent-review-mark-reviewed ()
+  "Mark the hunk at point reviewed, or the whole file when outside a hunk.
+This changes only the review session, never the Git index or working tree."
   (interactive)
   (let ((s (agent-review--current)))
     (unless (eq (agent-review-session-mode s) 'git)
-      (user-error "Staging is available only in a Git review"))
-    (when (agent-review--session-revision s)
-      (user-error "A historical commit cannot be staged"))
+      (user-error "Only Git reviews can be marked reviewed"))
     (let* ((pos (max (point-min) (1- (point))))
            (hunk (or (get-text-property (point) 'agent-review-hunk)
                      (get-text-property pos 'agent-review-hunk)))
@@ -1596,16 +1674,19 @@ Replies the agent has already written are still taken in."
                      (plist-get loc :file)
                      (get-text-property (point) 'agent-review-file)
                      (get-text-property pos 'agent-review-file)))
-           (root (agent-review-session-root s)))
+           (entries (agent-review--cached-entries s)))
       (unless file (user-error "No file or hunk at point"))
-      (if hunk
-          (agent-review--git-input
-           root (agent-review--git-hunk-patch root file (plist-get hunk :text))
-           "apply" "--cached" "-")
-        (agent-review--git root "add" "--" file))
-      (agent-review--invalidate-content-cache)
-      (agent-review--render)
-      (message "Staged %s%s" file (if hunk " hunk" "")))))
+      (when-let* ((comment (agent-review--review-conflict
+                            (agent-review-session-comments s) file hunk
+                            (and hunk entries))))
+        (user-error "Resolve or delete comment %s before marking this %s reviewed"
+                    (plist-get comment :id) (if hunk "hunk" "file")))
+      (let ((key (agent-review--review-key entries file hunk)))
+        (unless key
+          (user-error "The review target is no longer present; refresh the review"))
+        (cl-pushnew key (agent-review-session-reviewed s) :test #'equal))
+      (agent-review--changed s)
+      (message "Marked %s%s as reviewed" file (if hunk " hunk" "")))))
 
 (defvar-keymap agent-review-mode-map
   :parent special-mode-map
@@ -1618,7 +1699,7 @@ Replies the agent has already written are still taken in."
   "n" #'agent-review-next-comment
   "p" #'agent-review-previous-comment
   "f" #'agent-review-select-files
-  "s" #'agent-review-stage
+  "s" #'agent-review-mark-reviewed
   "S" #'agent-review-select-commit
   "d" #'agent-review-toggle-round-diff
   "N" #'agent-review-new-round
@@ -1627,7 +1708,7 @@ Replies the agent has already written are still taken in."
 
 ;; `defvar-keymap' keeps an existing map when this file is reloaded.
 (keymap-set agent-review-mode-map "f" #'agent-review-select-files)
-(keymap-set agent-review-mode-map "s" #'agent-review-stage)
+(keymap-set agent-review-mode-map "s" #'agent-review-mark-reviewed)
 (keymap-set agent-review-mode-map "S" #'agent-review-select-commit)
 
 (define-derived-mode agent-review-mode special-mode "Agent-Review"
