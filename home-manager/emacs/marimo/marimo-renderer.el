@@ -196,7 +196,7 @@
                    :app-name marimo-renderer--app-name
                    :buffer-name (format " *marimo egui:%s*" id)))
          (record (list :session session :widget (plist-get session :xwidget)
-                       :height 320 :ready nil :pending nil)))
+                       :window nil :height 320 :ready nil :pending nil)))
     (emacs-egui-on
      session "ready"
      (lambda (_payload)
@@ -235,12 +235,43 @@
   (when marimo-renderer--widgets
     (mapc #'marimo-renderer--dispose (hash-table-keys marimo-renderer--widgets))))
 
+;;;###autoload
+(defun marimo-renderer-reset-all ()
+  "Dispose every Marimo rich output without stopping notebooks or kernels.
+Return the number of disposed xwidget overlays.  Other xwidget users are untouched."
+  (interactive)
+  (let ((count 0))
+    (dolist (buffer (buffer-list))
+      (with-current-buffer buffer
+        (when (hash-table-p marimo-renderer--widgets)
+          (cl-incf count (hash-table-count marimo-renderer--widgets))
+          (marimo-renderer--reset))))
+    (message "Disposed %d Marimo rich output%s; rerun cells to recreate them"
+             count (if (= count 1) "" "s"))
+    count))
+
 (defun marimo-renderer-notify (notification)
   "Relay a widget NOTIFICATION from the kernel to every renderer view."
   (when (member (plist-get notification :op)
                 '("send-ui-element-message" "function-call-result" "model-lifecycle" "remove-ui-elements"))
     (marimo-renderer--send (list :type "notification" :sessionId marimo--session
                                  :notification notification))))
+
+(defun marimo-renderer--claim-window (record window)
+  "Return the window that owns RECORD's overlay, assigning WINDOW when needed.
+A live owner already displaying the current buffer is preserved."
+  (let* ((overlay (plist-get record :overlay))
+         (owner (or (plist-get record :window)
+                    (and (overlayp overlay) (overlay-get overlay 'window)))))
+    (when (and (window-live-p window)
+               (eq (window-buffer window) (current-buffer))
+               (not (and (window-live-p owner)
+                         (eq (window-buffer owner) (current-buffer)))))
+      (setq owner window)
+      (setf (plist-get record :window) window)
+      (when (overlayp overlay)
+        (overlay-put overlay 'window window)))
+    owner))
 
 (defun marimo-renderer--layout (window)
   "Keep webviews inside WINDOW, including when the minibuffer grows."
@@ -249,13 +280,15 @@
     (let ((marimo-renderer--laying-out t))
       (maphash
        (lambda (_id record)
-         (when-let* ((position (pos-visible-in-window-p (plist-get record :marker) window t)))
+         (when-let* ((owner (marimo-renderer--claim-window record window))
+                     (position (pos-visible-in-window-p
+                                (plist-get record :marker) owner t)))
            (let* ((widget (plist-get record :widget))
-                  (width (max 1 (- (window-body-width window t) 32)))
+                  (width (max 1 (- (window-body-width owner t) 32)))
                   ;; Cocoa does not reliably clip a WKWebView's subviews at
                   ;; the window edge.  Constrain the actual viewport instead.
                   (height (min (plist-get record :height)
-                               (max 0 (- (window-body-height window t) (cadr position) 2))))
+                               (max 0 (- (window-body-height owner t) (cadr position) 2))))
                   (info (xwidget-info widget)))
              (plist-put record :width width)
              (unless (and (= width (aref info 2)) (= height (aref info 3)))
@@ -286,11 +319,14 @@
             (goto-char (org-element-property :end (org-element-at-point)))
             (insert "#+RESULTS:\n:results:\n")
             (let ((marker (copy-marker (point)))
-                  (width (max 200 (- (window-body-width (or (get-buffer-window) (selected-window)) t) 32))))
+                  (window (or (get-buffer-window) (selected-window)))
+                  (width (max 200 (- (window-body-width window t) 32))))
               (insert " \n:end:\n\n")
               (let* ((record (marimo-renderer--new-session id))
                      (widget (plist-get record :widget))
                      (overlay (make-overlay marker (1+ marker))))
+                (setf (plist-get record :overlay) overlay)
+                (marimo-renderer--claim-window record window)
                 ;; Org and prettify-symbols own the display text property.
                 ;; An overlay survives refontification and remains clickable.
                 (overlay-put overlay 'display (list 'xwidget :xwidget widget))
@@ -298,8 +334,7 @@
                 (set-xwidget-query-on-exit-flag widget nil)
                 (xwidget-resize widget width 320)
                 (put-text-property marker (1+ marker) 'marimo-cell id)
-                (setf (plist-get record :overlay) overlay
-                      (plist-get record :marker) marker
+                (setf (plist-get record :marker) marker
                       (plist-get record :width) width)
                 (puthash id record marimo-renderer--widgets)))
           (org-element-cache-reset)

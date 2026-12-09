@@ -7,7 +7,6 @@
   (let ((directory (file-name-directory (or load-file-name buffer-file-name byte-compile-current-file))))
     (add-to-list 'load-path directory)
     ;; Load sources so a stale .elc never shadows the code under test.
-    (load (expand-file-name "marimo-table.el" directory) nil t)
     (load (expand-file-name "marimo-renderer.el" directory) nil t)
     (load (expand-file-name "marimo.el" directory) nil t)))
 
@@ -222,49 +221,39 @@
             (funcall attribute (json-serialize "<span>Pick | one</span>"))
             (funcall attribute (json-serialize (json-serialize (vconcat rows)))))))
 
-(ert-deftest marimo-table-rows-are-selected-and-paged-with-the-cursor ()
-  (marimo-test--buffer
-    (setq marimo--connection 'fake marimo--session "s")
-    (let (commands)
-      (cl-letf (((symbol-function 'marimo--ensure-connected) #'ignore)
-                ((symbol-function 'jsonrpc-async-request)
-                 (lambda (_ _method params &rest _) (push params commands))))
-        (marimo--cell-output
-         (list :cell_id "a" :status "idle"
-               :output (list :mimetype "text/html"
-                             :data (marimo-test--table-html
-                                    '((:name "x|y" :n 1) (:name "z" :n 2))))))
-        (should-not (and marimo-renderer--widgets (gethash "a" marimo-renderer--widgets)))
-        (should (string-match-p "^: Pick | one$" (buffer-string)))
-        (should (string-match-p "^| +| name +| n +|$" (buffer-string)))
-        (should (= (length (marimo--cells)) 2))
-        (goto-char (point-min))
-        (search-forward "| z")
-        (should (eq (key-binding (kbd "RET")) #'marimo-table-select))
-        (marimo-table-select)
-        (should (equal (plist-get (car commands) :values) [["1"]]))
-        (should (equal (plist-get (car commands) :objectIds) ["a-0"]))
-        (should (equal (plist-get (car commands) :kernelSessionId) "s"))
-        (should (looking-back "^| \\* | z"(line-beginning-position)))
-        (setq commands nil)
-        (marimo-table-next-page)
-        (should (equal (plist-get (car commands) :args) '(:page_size 2 :page_number 1)))
-        (should-error (marimo-table-previous-page) :type 'user-error)
-        (marimo--notification
-         'marimo/kernelNotification
-         (list :notebookUri (marimo--uri) :sessionId "s"
-               :notification (list :op "function-call-result"
-                                   :function_call_id (plist-get (car commands) :functionCallId)
-                                   :status '(:code "ok")
-                                   :return_value (list :data (json-serialize [(:name "w" :n 3)])
-                                                       :total_rows 3))))
-        (should (string-match-p "^| +| w +| 3 |$" (buffer-string)))
-        (should (string-match-p "page 2/2" (buffer-string)))
-        (should-not (string-match-p "| z " (buffer-string)))
-        (goto-char (point-min))
-        (search-forward "| w")
-        (marimo-table-select)
-        (should (equal (plist-get (car commands) :values) [["2"]]))))))
+(ert-deftest marimo-multiple-tables-use-official-renderer ()
+  "Multiple table elements are all shown by the official renderer."
+  (let* ((html (marimo-test--table-html '((:name "one" :n 1))))
+         (start (string-match "<marimo-table " html))
+         (table (progn
+                  (string-match "</marimo-table>" html)
+                  (substring html start (match-end 0))))
+         (data (replace-regexp-in-string
+                "</marimo-ui-element>\\'" (concat table "</marimo-ui-element>") html))
+         (output (list :mimetype "text/html" :data data)))
+    (marimo-test--buffer
+      (let (rendered native)
+        (cl-letf (((symbol-function 'marimo-renderer-render)
+                   (lambda (id state) (setq rendered (list id state))))
+                  ((symbol-function 'marimo--render-native)
+                   (lambda (&rest _) (setq native t))))
+          (marimo--render "a" (list :output output))
+          (should (equal rendered (list "a" (list :output output))))
+          (should-not native))))))
+
+(ert-deftest marimo-single-table-uses-official-renderer ()
+  "A single mo.ui.table also uses the official interactive renderer."
+  (let ((output (list :mimetype "text/html"
+                      :data (marimo-test--table-html '((:name "one" :n 1))))))
+    (marimo-test--buffer
+      (let (rendered native)
+        (cl-letf (((symbol-function 'marimo-renderer-render)
+                   (lambda (id state) (setq rendered (list id state))))
+                  ((symbol-function 'marimo--render-native)
+                   (lambda (&rest _) (setq native t))))
+          (marimo--render "a" (list :output output))
+          (should (equal rendered (list "a" (list :output output))))
+          (should-not native))))))
 
 (ert-deftest marimo-formatting-is-safe-and-supports-html-tables ()
   (should (equal (marimo--format-output nil) ""))
@@ -524,36 +513,6 @@
       (set-buffer-modified-p nil)
       (setq buffer-file-name nil))))
 
-(ert-deftest marimo-table-malformed-or-non-record-data-falls-back ()
-  "Only inline tables whose rows are JSON objects render as Org tables."
-  (let ((html (lambda (data)
-                (list :mimetype "text/html"
-                      :data (format "<marimo-ui-element object-id='t' random-id='r'><marimo-table data-data='%s' data-selection='null' data-total-rows='1'></marimo-table></marimo-ui-element>" data)))))
-    (when (fboundp 'libxml-parse-html-region)
-      (should (equal (plist-get (marimo-table--parse (funcall html "&quot;[{\\&quot;n\\&quot;: 1}]&quot;")) :rows)
-                     '(((n . 1)))))
-      (should-not (marimo-table--parse (funcall html "[{bad")))
-      (should-not (marimo-table--parse (funcall html "&quot;[[1, 2]]&quot;")))))
-  (should (equal (marimo-table--rows "[{\"n\": 1}, {}]") '(((n . 1)) nil)))
-  (should-not (marimo-table--rows "[1, 2]"))
-  (should-not (marimo-table--rows "data:text/csv,n")))
-
-(ert-deftest marimo-table-page-without-inline-rows-is-reported ()
-  "A page result without inline rows keeps the current page and tells the user."
-  (with-temp-buffer
-    (let ((table (list :object-id "t" :rows '(((n . 1))) :page 0))
-          messages)
-      (setq marimo-table--tables (make-hash-table :test #'equal)
-            marimo-table--calls (list (list "call" "t" 1)))
-      (puthash "t" table marimo-table--tables)
-      (cl-letf (((symbol-function 'message)
-                 (lambda (format &rest args) (push (apply #'format format args) messages))))
-        (marimo-table-function-result
-         '(:function_call_id "call" :status (:code "ok") :return_value (:data "data:text/csv,n"))))
-      (should (equal (plist-get table :page) 0))
-      (should-not marimo-table--calls)
-      (should (string-match-p "page 2 has no inline rows" (car messages))))))
-
 (defun marimo-test--wait (predicate)
   "Wait for asynchronous kernel output until PREDICATE succeeds."
   (let ((deadline (+ (float-time) 20)))
@@ -718,11 +677,32 @@
   (let ((marimo-renderer-assets-directory "/missing/marimo-renderer"))
     (should-error (marimo-renderer--start) :type 'user-error)))
 
+(ert-deftest marimo-renderer-claim-window-keeps-overlay-in-one-window ()
+  "An xwidget overlay belongs to one window and moves only after that window closes."
+  (with-temp-buffer
+    (save-window-excursion
+      (delete-other-windows)
+      (set-window-buffer (selected-window) (current-buffer))
+      (let* ((owner (selected-window))
+             (other (split-window-horizontally))
+             (overlay (make-overlay (point-min) (point-min)))
+             (record (list :window nil :overlay overlay)))
+        (should (eq (marimo-renderer--claim-window record owner) owner))
+        (should (eq (plist-get record :window) owner))
+        (should (eq (overlay-get overlay 'window) owner))
+        (should (eq (marimo-renderer--claim-window record other) owner))
+        (should (eq (overlay-get overlay 'window) owner))
+        (delete-window owner)
+        (should (eq (marimo-renderer--claim-window record other) other))
+        (should (eq (plist-get record :window) other))
+        (should (eq (overlay-get overlay 'window) other))))))
+
 (ert-deftest marimo-renderer-layout-stays-above-minibuffer ()
   (with-temp-buffer
     (let ((marimo-renderer--widgets (make-hash-table :test #'equal))
           (top 480) resized)
-      (puthash "cell" (list :widget 'fake :marker (point-marker) :width 768 :height 600)
+      (puthash "cell" (list :window 'window :widget 'fake :marker (point-marker)
+                            :width 768 :height 600)
                marimo-renderer--widgets)
       (cl-letf (((symbol-function 'window-live-p) (lambda (_) t))
                 ((symbol-function 'window-buffer) (lambda (_) (current-buffer)))
@@ -739,6 +719,37 @@
         (setq top 0)
         (marimo-renderer--layout 'window)
         (should (equal resized '(768 498)))))))
+
+(ert-deftest marimo-renderer-reset-all-disposes-every-notebook ()
+  "The reset command disposes widgets across notebooks and returns their count."
+  (let ((first (generate-new-buffer " *marimo-reset-first*"))
+        (second (generate-new-buffer " *marimo-reset-second*"))
+        disposed)
+    (unwind-protect
+        (progn
+          (dolist (entry (list (cons first "a") (cons second "b")))
+            (with-current-buffer (car entry)
+              (setq marimo-renderer--widgets (make-hash-table :test #'equal))
+              (puthash (cdr entry) nil marimo-renderer--widgets)))
+          (cl-letf (((symbol-function 'buffer-list) (lambda () (list first second)))
+                    ((symbol-function 'marimo-renderer--dispose)
+                     (lambda (id) (push (cons (current-buffer) id) disposed))))
+            (should (= (marimo-renderer-reset-all) 2))
+            (should (equal (sort (mapcar #'cdr disposed) #'string<) '("a" "b")))
+            (should (cl-every (lambda (item) (memq (car item) (list first second)))
+                              disposed))))
+      (mapc #'kill-buffer (list first second)))))
+
+(ert-deftest marimo-renderer-reset-all-handles-no-widgets ()
+  "The reset command is a no-op when no notebook has rich output."
+  (with-temp-buffer
+    (setq marimo-renderer--widgets (make-hash-table :test #'equal))
+    (let (disposed)
+      (cl-letf (((symbol-function 'buffer-list) (lambda () (list (current-buffer))))
+                ((symbol-function 'marimo-renderer--dispose)
+                 (lambda (id) (push id disposed))))
+        (should (= (marimo-renderer-reset-all) 0))
+        (should-not disposed)))))
 
 (ert-deftest marimo-renderer-start-prepares-egui-app ()
   (skip-unless (featurep 'xwidget-internal))

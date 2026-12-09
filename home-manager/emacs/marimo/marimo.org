@@ -51,8 +51,7 @@ https://github.com/marimo-team/marimo-lsp/tree/d75f0d2825d4c5c48a91d6580e23ebb37
 | C-x C-s | 結果を含めずネイティブPythonとして保存 |
 | M-x marimo-restart-kernel | 明示的にカーネルを再起動 |
 | M-x marimo-stop | カーネルを終了（次の実行で再作成） |
-| RET（表の行で） | ~mo.ui.table~ の行を選択・選択解除 |
-| [ / ]（表の上で） | ~mo.ui.table~ の前・次のページ |
+| M-x marimo-renderer-reset-all | 全notebookのrich UIを破棄（カーネル・LSPは保持） |
 
 セルごとのOrg見出しは生成せず、Pythonブロックと結果を並べる。
 ID・Python関数としてのセル名・設定は、各ブロックに付随する非表示の
@@ -74,16 +73,10 @@ ID・Python関数としてのセル名・設定は、各ブロックに付随す
 画像は一時ディレクトリへ保存する。結果・実行時IDは ~.py~ に保存しない。
 画像は結果を参照できるようバッファ終了後も一時ディレクトリに残す。
 
-出力全体が1つの ~mo.ui.table~ の場合は、Orgの表として描画する。
-カーソルのある行で RET を押すと、選択をカーネルへ送り依存セルを再実行させる。
-選択中の行は先頭の列に ~*~ を表示する。
-各列は ~marimo-table-column-width~ 文字で切り詰める。
-Orgの表では検索・並べ替えはできない。
-セル単位で選択する表や遅延読み込みの表は公式レンダラーで描画する。
-
-~mo.vstack~、DataFrameの表、marimo UI、Plotly、Altairなどのリッチ出力は
-公式VS Codeレンダラーで描画し、結果drawer内にWebKitを埋め込む。
-表の操作やUIの値変更は同じmarimoカーネルへ送る。
+~mo.ui.table~、~mo.vstack~、DataFrameの表、marimo UI、Plotly、Altairなどは
+単一・複数のいずれの出力でも公式VS Codeレンダラーで描画し、
+結果drawer内にWebKitを埋め込む。表の検索・並べ替え・ページ送り・選択や
+UIの値変更は同じmarimoカーネルへ送る。
 カーネルの通知もレンダラーへ転送するため、操作のたびにPythonを再起動しない。
 PNG/JPEG/SVGの画像出力はOrgのインライン画像として表示する。
 HTMLに包まれたMatplotlibなどの出力もWebKitで描画する。
