@@ -3,7 +3,7 @@
 (require 'ert)
 (require 'cl-lib)
 
-(load (expand-file-name "rsync-mode/rsync-mode.el"
+(load (expand-file-name "rsync-mode.el"
                         (file-name-directory (or load-file-name buffer-file-name)))
       nil t)
 

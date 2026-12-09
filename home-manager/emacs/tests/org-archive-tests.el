@@ -15,7 +15,7 @@
 
 (with-temp-buffer
   (insert-file-contents
-   (expand-file-name "init.org"
+   (expand-file-name "../init.org"
                      (file-name-directory
                       (or load-file-name buffer-file-name))))
   (delay-mode-hooks (org-mode))

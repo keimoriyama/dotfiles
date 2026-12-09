@@ -738,6 +738,10 @@ hydra の Toggle メニューから呼ぶ。autoload があるので設定は要
 #+begin_src emacs-lisp
 (setq org-directory "~/ghq/github.com/keimoriyama/org-files/")
 
+(autoload 'org-notion-sync-preview "org-notion-sync" nil t)
+(autoload 'org-notion-sync-apply "org-notion-sync" nil t)
+(autoload 'org-notion-sync-status "org-notion-sync" nil t)
+
 ;; org-element のインクリメンタルキャッシュを無効化する。
 ;; dashboard が after-init-hook で agenda を走査する際、複数ファイル+narrow
 ;; の組み合わせでキャッシュが不整合になり

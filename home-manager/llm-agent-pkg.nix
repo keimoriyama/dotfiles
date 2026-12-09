@@ -45,7 +45,7 @@ in {
       pi
     ]
     # 業務用マシンでは codex 系を入れない。
-    ++ lib.optional (!isWork) codex-acp;
+    ++ lib.optionals (!isWork) ([codex-acp] ++ lib.optional isDarwin pkgs.chatgpt);
 
   # プロジェクト外のパスは ~/ghq とスキル置き場だけ許す。
   # 業務用マシンでは既存の opencode.json を上書きしないよう管理しない。

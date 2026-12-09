@@ -9,14 +9,13 @@
   tangle = inputs.org-babel.lib.tangleOrgBabel {languages = ["emacs-lisp"];};
   tangleOrg = org: tangle (builtins.readFile org);
 
-  # このディレクトリの自作モジュール (*-tests.el を除く *.el) を
-  # ~/.emacs.d/lisp に置く。init.org からは require で読み込む。
-  lispModules =
+  # 自作モジュールを ~/.emacs.d/lisp に配置する。
+  lispModules = lib.mergeAttrsList (map (sourceDir:
     lib.mapAttrs' (name: _:
-      lib.nameValuePair ".emacs.d/lisp/${name}" {source = ./. + "/${name}";})
+      lib.nameValuePair ".emacs.d/lisp/${name}" {source = sourceDir + "/${name}";})
     (lib.filterAttrs (name: type:
       type == "regular" && lib.hasSuffix ".el" name && !lib.hasSuffix "-tests.el" name)
-    (builtins.readDir ./.));
+    (builtins.readDir sourceDir))) [./lisp ./marimo ./org-notion-sync]);
 
   emacsPkgs = pkgs.emacsWithPackagesFromUsePackage {
     package = pkgs.emacs;
@@ -104,7 +103,7 @@
       nativeBuildInputs = [pkgs.emacs-nox];
     } ''
       export HOME="$PWD"
-      cp ${./yasnippet.org} yasnippet.org
+      cp ${./snippets/yasnippet.org} yasnippet.org
       emacs --batch -Q \
         --eval '(require (quote ob-tangle))' \
         --eval '(org-babel-tangle-file "yasnippet.org")'
@@ -116,9 +115,9 @@ in {
       lispModules
       // {
         ".emacs.d/init.el".text = tangleOrg ./init.org;
-        ".emacs.d/lisp/marimo-renderer.html".source = ./marimo-renderer.html;
+        ".emacs.d/lisp/marimo-renderer.html".source = ./marimo/marimo-renderer.html;
         ".emacs.d/lisp/marimo-renderer-vendor".source = marimoRendererAssets;
-        ".emacs.d/lisp/marimo-lsp-compat.py".source = ./marimo-lsp-compat.py;
+        ".emacs.d/lisp/marimo-lsp-compat.py".source = ./marimo/marimo-lsp-compat.py;
         ".emacs.d/early-init.el".text = tangleOrg ./early-init.org;
         ".emacs.d/misc/yasnippet.org".source = ./yasnippet.org;
         # recursive=true で実ディレクトリ + ファイルごとのシンボリンクにし、
@@ -132,6 +131,7 @@ in {
     packages = with pkgs; [
       emacsPackage
       emacs-lsp-booster
+      curl
     ];
   };
 }

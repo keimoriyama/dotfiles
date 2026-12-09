@@ -9,9 +9,9 @@
     name = "emacs-parquet-explorer-ui-source";
     src = parquetExplorerSource.src;
     patches = [
-      ./emacs-parquet-explorer-zstd.diff
-      ./emacs-parquet-explorer-nested.diff
-      ./emacs-parquet-explorer-utf8.diff
+      ./patches/emacs-parquet-explorer-zstd.diff
+      ./patches/emacs-parquet-explorer-nested.diff
+      ./patches/emacs-parquet-explorer-utf8.diff
     ];
   };
   parquetExplorerWasmClang = pkgs.rustc.llvmPackages.clang-unwrapped;
@@ -62,7 +62,7 @@ in {
     pname = "yatex";
     version = "0.0.1";
     src = sources.emacs-yatex.src;
-    patches = [./yatexlib.diff];
+    patches = [./patches/yatexlib.diff];
     ignoreCompilationError = true;
   };
   nano-modeline = epkgs.melpaBuild {
@@ -143,13 +143,14 @@ in {
     pname = "rsync-mode";
     src = ./rsync-mode;
     version = "0.1.0";
+    files = ''("rsync-mode.el")'';
     packageRequires = [epkgs.spinner];
   };
   emacs-egui = epkgs.melpaBuild {
     pname = "emacs-egui";
     version = "0.1.0-unstable-${sources.emacs-egui.date}";
     src = sources.emacs-egui.src;
-    patches = [./emacs-egui-utf8.diff];
+    patches = [./patches/emacs-egui-utf8.diff];
     files = ''("lisp/*.el")'';
     postPatch = ''
       # marimo's official renderer and its chunks use the .mjs extension.
@@ -167,7 +168,7 @@ in {
     version = parquetExplorerVersion;
     src = parquetExplorerSource.src;
     # The prebuilt sidecar cannot be rebuilt inside the read-only Nix store.
-    patches = [./emacs-parquet-explorer-sidecar.diff];
+    patches = [./patches/emacs-parquet-explorer-sidecar.diff];
     files = ''("lisp/*.el")'';
     postPatch = ''
       # package-build moves lisp/*.el to the package root. Keep the UI and
