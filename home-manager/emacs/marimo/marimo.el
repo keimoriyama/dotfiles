@@ -105,6 +105,12 @@ leaves every cell idle, so uv overrides its pinned marimo-base."
           (write-region (format "marimo-base==%s\n" version) nil file nil 'silent))
         (cons (concat "UV_OVERRIDE=" (expand-file-name file)) process-environment)))))
 
+(defun marimo--on-server-shutdown ()
+  "Dispose rich output and mark this notebook's server as disconnected."
+  (marimo-renderer--reset)
+  (setq marimo--status "disconnected" marimo--executing nil)
+  (force-mode-line-update))
+
 (defun marimo--connect ()
   "Start and initialize this notebook's dedicated LSP connection."
   (unless (and marimo-server-command
@@ -135,8 +141,7 @@ leaves every cell idle, so uv overrides its pinned marimo-base."
            (lambda (_connection)
              (when (buffer-live-p buffer)
                (with-current-buffer buffer
-                 (setq marimo--status "disconnected" marimo--executing nil)
-                 (force-mode-line-update))))))
+                (marimo--on-server-shutdown))))))
     (jsonrpc-request
      marimo--connection 'initialize
      (list :processId (emacs-pid) :rootUri (marimo--uri)
@@ -178,6 +183,31 @@ leaves every cell idle, so uv overrides its pinned marimo-base."
 (defun marimo--find-cell (id)
   "Return the current cell whose runtime ID is ID, or nil."
   (cl-find id (marimo--cells) :key (lambda (c) (plist-get c :id)) :test #'equal))
+
+(defun marimo--protect-non-code-text ()
+  "Make everything except Python source block bodies read-only."
+  (with-silent-modifications
+    (save-restriction
+      (widen)
+      (save-excursion
+        (goto-char (point-min))
+        (put-text-property (point-min) (point-max) 'read-only t)
+        (put-text-property (point-min) (point-max) 'front-sticky '(read-only))
+        (org-element-map (org-element-parse-buffer) 'src-block
+          (lambda (block)
+            (when (equal "python" (org-element-property :language block))
+              (let ((begin (save-excursion
+                             (goto-char (org-element-property :begin block))
+                             (forward-line 1)
+                             (point)))
+                    (end (save-excursion
+                           (goto-char (org-element-property :begin block))
+                           (when (re-search-forward "^#\\+end_src\\>"
+                                                    (org-element-property :end block) t)
+                             (match-beginning 0)))))
+                (when end
+                  (put-text-property begin end 'read-only nil)
+                  (put-text-property begin end 'front-sticky nil))))))))))
 
 (defun marimo--lsp-cells (cells)
   "Build LSP cells and text documents for CELLS."
@@ -306,11 +336,13 @@ leaves every cell idle, so uv overrides its pinned marimo-base."
 
 (defun marimo--insert (cell)
   "Insert a heading-free Org code block for serialized CELL."
-  (marimo--insert-metadata cell)
-  (insert "#+begin_src python\n"
-          (org-escape-code-in-string (or (plist-get cell :code) "")))
-  (unless (bolp) (insert "\n"))
-  (insert "#+end_src\n\n"))
+  (let ((inhibit-read-only t))
+    (marimo--insert-metadata cell)
+    (insert "#+begin_src python\n"
+            (org-escape-code-in-string (or (plist-get cell :code) "")))
+    (unless (bolp) (insert "\n"))
+    (insert "#+end_src\n\n")
+    (marimo--protect-non-code-text)))
 
 (defun marimo--initialize ()
   "Convert the current Python buffer into the Org notebook UI."
@@ -370,9 +402,13 @@ leaves every cell idle, so uv overrides its pinned marimo-base."
 (defun marimo-insert-cell ()
   "Append a new Python cell and move into its body."
   (interactive)
-  (goto-char (point-max))
-  (marimo--insert (list :id (org-id-new) :name "_" :code ""))
-  (search-backward "#+end_src"))
+  (let ((inhibit-read-only t)
+        (inhibit-modification-hooks t))
+    (goto-char (point-max))
+    (marimo--insert (list :id (org-id-new) :name "_" :code ""))
+    (search-backward "#+end_src")
+    (open-line 1)
+    (marimo--protect-non-code-text)))
 
 (defun marimo--source ()
   "Generate Python from the current Org cells and retained metadata."
@@ -404,7 +440,7 @@ let the normal save write it."
     t))
 
 (defun marimo--revert (_ignore-auto _noconfirm)
-  "Rebuild the Org projection from disk after normal revert confirmation."
+  "Rebuild the Org projection from disk and reconnect with a fresh runtime."
   (widen)
   (let* ((file buffer-file-name)
          (source (with-temp-buffer (insert-file-contents file) (buffer-string)))
@@ -412,7 +448,12 @@ let the normal save write it."
     (unless (equal (plist-get parsed :kind) "success")
       (user-error "Cannot revert: file is not a valid marimo notebook"))
     (marimo-stop)
-    (let ((inhibit-modification-hooks t))
+    (marimo--cleanup)
+    (setq marimo--connection nil
+          marimo--synced nil)
+    (marimo--connect)
+    (let ((inhibit-read-only t)
+          (inhibit-modification-hooks t))
       (setq marimo--document (plist-get parsed :document))
       (clrhash marimo--outputs)
       (erase-buffer)
@@ -660,6 +701,19 @@ One bad image must not discard the rest of the cell's output."
                                         (org-escape-code-in-string text))
               (unless (string-suffix-p "\n" text) "\n") "#+end_example\n"))))
 
+(defun marimo--remove-result (cell)
+  "Remove complete or partial results after CELL and return the insertion point."
+  (save-excursion
+    (goto-char (plist-get cell :begin))
+    (let* ((source-end (org-element-property :end (org-element-at-point)))
+           (next-cell (save-excursion
+                        (goto-char source-end)
+                        (if (re-search-forward "^#\\+attr_marimo:" nil t)
+                            (match-beginning 0)
+                          (point-max)))))
+      (delete-region source-end next-cell)
+      source-end)))
+
 (defun marimo--render (id state)
   "Render cell ID's STATE using native Org or the official rich renderer."
   (save-restriction
@@ -686,6 +740,7 @@ One bad image must not discard the rest of the cell's output."
     (let ((cell (marimo--find-cell id)))
       (when cell
         (let* ((modified (buffer-modified-p))
+               (inhibit-read-only t)
                (inhibit-modification-hooks t)
                (text (concat (mapconcat #'marimo--format-output (plist-get state :console) "")
                              (marimo--format-output (plist-get state :output))))
@@ -695,12 +750,11 @@ One bad image must not discard the rest of the cell's output."
           ;; older source edits retain valid positions when undone.
           (undo-boundary)
           (save-excursion
-            (goto-char (plist-get cell :begin))
-            (org-babel-remove-result)
-            (goto-char (org-element-property :end (org-element-at-point)))
+            (goto-char (marimo--remove-result cell))
             (insert "#+RESULTS:\n:results:\n"
                     (format ": %s%s\n" (or (plist-get state :status) "idle")
                             (if stale " (stale)" "")) text ":end:\n\n"))
+          (marimo--protect-non-code-text)
           (org-element-cache-reset)
           (set-buffer-modified-p modified)
           (undo-boundary)
@@ -740,9 +794,11 @@ One bad image must not discard the rest of the cell's output."
   (when marimo--document
     (let ((modified (buffer-modified-p)))
       (let ((source (marimo--source))
+            (inhibit-read-only t)
             (inhibit-modification-hooks t))
         (erase-buffer)
         (insert source)
+        (remove-text-properties (point-min) (point-max) '(read-only nil))
         (set-buffer-modified-p modified))))
   (marimo--cleanup))
 
@@ -770,7 +826,8 @@ Activating this mode in a file buffer converts its Python source to Org.
   (add-hook 'after-change-functions #'marimo--changed nil t)
   (add-hook 'kill-buffer-hook #'marimo--cleanup nil t)
   (add-hook 'change-major-mode-hook #'marimo--leave nil t)
-  (when buffer-file-name (marimo--initialize)))
+  (when buffer-file-name (marimo--initialize))
+  (marimo--protect-non-code-text))
 
 (provide 'marimo)
 ;;; marimo.el ends here

@@ -106,7 +106,8 @@
     (should (hash-table-p (plist-get (car (marimo--cells)) :config)))
     (goto-char (plist-get (cadr (marimo--cells)) :begin))
     (search-forward "\"id\":\"b\"")
-    (replace-match "\"id\":\"a\"" t t)
+    (let ((inhibit-read-only t))
+      (replace-match "\"id\":\"a\"" t t))
     (should-error (marimo--cells) :type 'user-error)))
 
 (ert-deftest marimo-source-quotes-org-delimiters ()
@@ -141,7 +142,8 @@
                 ((symbol-function 'marimo--command) (lambda (p) (setq command p))))
         (marimo--sync)
         (setq marimo--session "session")
-        (let ((inhibit-modification-hooks t))
+        (let ((inhibit-read-only t)
+              (inhibit-modification-hooks t))
           (goto-char (plist-get (cadr (marimo--cells)) :begin))
           (delete-region (point) (point-max)))
         (marimo--sync)
@@ -164,6 +166,19 @@
     (set-buffer-modified-p t)
     (marimo--render "missing" nil)
     (should (buffer-modified-p))))
+
+(ert-deftest marimo-rerender-removes-stray-result-drawers ()
+  "Native rerendering removes complete and partial drawers left by earlier errors."
+  (marimo-test--buffer
+    (let ((state '(:output (:mimetype "text/plain" :data "new"))))
+      (marimo--render "a" state)
+      (goto-char (plist-get (cadr (marimo--cells)) :begin))
+      (let ((inhibit-read-only t))
+        (insert ":results:\n:results:\n"))
+      (marimo--render "a" state)
+      (should (= (how-many "^#\\+RESULTS:" (point-min) (point-max)) 1))
+      (should (= (how-many "^:results:" (point-min) (point-max)) 1))
+      (should (= (length (marimo--cells)) 2)))))
 
 (ert-deftest marimo-console-reset-append-and-ignore-null-output ()
   (marimo-test--buffer
@@ -310,7 +325,8 @@
         (should (= (length (plist-get payload :cells)) 1))
         (should-error (marimo--execute nil) :type 'user-error)))
     (goto-char (point-min))
-    (insert "Outside cell\n\n")
+    (let ((inhibit-read-only t))
+      (insert "Outside cell\n\n"))
     (goto-char (point-min))
     (should-error (marimo-run-cell) :type 'user-error)
     (should-error (marimo-interrupt) :type 'user-error)))
@@ -347,6 +363,21 @@
         (should-not marimo--session)
         (should (member "new" marimo--retired-sessions))))))
 
+(ert-deftest marimo-server-shutdown-disposes-rich-output ()
+  "Server shutdown disposes rich output and marks the kernel disconnected."
+  (marimo-test--buffer
+    (setq marimo--status "running"
+          marimo--executing t
+          marimo-renderer--widgets (make-hash-table :test #'equal))
+    (puthash "a" nil marimo-renderer--widgets)
+    (let (disposed)
+      (cl-letf (((symbol-function 'marimo-renderer--dispose)
+                 (lambda (id) (push id disposed))))
+        (marimo--on-server-shutdown))
+      (should (equal disposed '("a")))
+      (should-not marimo--executing)
+      (should (equal marimo--status "disconnected")))))
+
 (ert-deftest marimo-source-and-mode-exit-preserve-python-or-fail-without-erasing ()
   (marimo-test--buffer
     (cl-letf (((symbol-function 'marimo--command) (lambda (_) '(:source "x = 1\n"))))
@@ -359,6 +390,30 @@
       (cl-letf (((symbol-function 'marimo--command) (lambda (_) '(:source nil))))
         (should-error (marimo--leave) :type 'user-error)
         (should (equal before (buffer-string)))))))
+
+(ert-deftest marimo-only-code-body-is-user-editable ()
+  "Direct writes outside a Python body fail, while result replacement keeps working."
+  (marimo-test--buffer
+    (let ((before (buffer-string)))
+      (goto-char (point-min))
+      (should-error (insert "outside") :type 'error)
+      (goto-char (plist-get (car (marimo--cells)) :begin))
+      (should-error (insert "outside") :type 'error)
+      (should (equal (buffer-string) before)))
+    (goto-char (point-min))
+    (search-forward "x = 41")
+    (goto-char (match-beginning 0))
+    (insert "prefix ")
+    (should (string-match-p "prefix x = 41" (buffer-string)))
+    (marimo--render "a" '(:output (:mimetype "text/plain" :data "42")))
+    (should (= (how-many "^#\\+RESULTS:" (point-min) (point-max)) 1))))
+
+(ert-deftest marimo-new-cell-body-is-editable ()
+  "A newly inserted cell leaves point where Python code can be written."
+  (marimo-test--buffer
+    (marimo-insert-cell)
+    (insert "z = 1")
+    (should (equal (plist-get (car (last (marimo--cells))) :code) "z = 1\n"))))
 
 (ert-deftest marimo-insertion-and-execution-guards ()
   (marimo-test--buffer
@@ -422,18 +477,61 @@
       (should (equal (marimo--uri) "file:///tmp/a%20%23%3F.py")))
     (goto-char (plist-get (car (marimo--cells)) :begin))
     (search-forward "\"config\":{}")
-    (replace-match "\"config\":[]" t t)
+    (let ((inhibit-read-only t))
+      (replace-match "\"config\":[]" t t))
     (should-error (marimo--cells) :type 'user-error)))
 
 (ert-deftest marimo-revert-rejects-invalid-source-without-erasing ()
   (marimo-test--buffer
     (let ((file (make-temp-file "marimo-revert-" nil ".py"))
-          (before (buffer-string)))
+          (before (buffer-string)) events)
       (unwind-protect
           (let ((buffer-file-name file))
-            (cl-letf (((symbol-function 'marimo--command) (lambda (_) '(:kind "invalid-syntax"))))
+            (cl-letf (((symbol-function 'marimo--command) (lambda (_) '(:kind "invalid-syntax")))
+                      ((symbol-function 'marimo--cleanup) (lambda () (push "cleanup" events)))
+                      ((symbol-function 'marimo--connect) (lambda () (push "connect" events))))
               (should-error (marimo--revert nil nil) :type 'user-error)
-              (should (equal before (buffer-string)))))
+              (should (equal before (buffer-string)))
+              (should-not events)))
+        (delete-file file)))))
+
+(ert-deftest marimo-revert-recreates-server-with-fresh-runtime ()
+  "A valid revert recreates the LSP connection before syncing new runtime state."
+  (marimo-test--buffer
+    (let ((file (make-temp-file "marimo-revert-" nil ".py"))
+          events synced-at-connect connection-at-connect)
+      (unwind-protect
+          (progn
+            (with-temp-file file (insert "import marimo\n"))
+            (setq buffer-file-name file
+                  marimo--connection 'old
+                  marimo--synced '(:old t))
+            (cl-letf (((symbol-function 'marimo--command)
+                       (lambda (params)
+                         (when (equal (plist-get params :kind) "parse-notebook")
+                           (push "parse" events)
+                           '(:kind "success"
+                             :document (:cells [(:id "new" :name "_" :code "new = 1")])))))
+                      ((symbol-function 'marimo-stop)
+                       (lambda () (interactive) (push "stop" events)))
+                      ((symbol-function 'marimo--cleanup)
+                       (lambda () (push "cleanup" events)))
+                      ((symbol-function 'marimo--connect)
+                       (lambda ()
+                         (setq synced-at-connect marimo--synced
+                               connection-at-connect marimo--connection)
+                         (push "connect" events)))
+                      ((symbol-function 'marimo--sync)
+                       (lambda () (push "sync" events))))
+              (marimo--revert nil nil)
+              (should (equal (nreverse events)
+                             '("parse" "stop" "cleanup" "connect" "sync")))
+              (should-not synced-at-connect)
+              (should-not connection-at-connect))
+            (should (equal (mapcar (lambda (cell) (plist-get cell :code))
+                                   (marimo--cells))
+                           '("new = 1\n"))))
+        (setq buffer-file-name nil)
         (delete-file file)))))
 
 (defun marimo-test--server (name)
@@ -676,6 +774,42 @@
       (should (string-match-p "Rich output: Rich output requires" (buffer-string)))))
   (let ((marimo-renderer-assets-directory "/missing/marimo-renderer"))
     (should-error (marimo-renderer--start) :type 'user-error)))
+
+(ert-deftest marimo-renderer-rerender-removes-stray-result-drawers ()
+  "Rich rerendering removes result fragments left around an existing xwidget."
+  (marimo-test--buffer
+    (let ((state '(:output (:mimetype "text/html" :data "<marimo-table/>"))))
+      (cl-letf (((symbol-function 'marimo-renderer--start) #'ignore)
+                ((symbol-function 'marimo-renderer--new-session)
+                 (lambda (_) (list :session nil :widget 'fake :window nil
+                                   :ready nil :pending nil)))
+                ((symbol-function 'xwidget-live-p) (lambda (_) nil))
+                ((symbol-function 'set-xwidget-query-on-exit-flag) #'ignore)
+                ((symbol-function 'xwidget-resize) #'ignore))
+        (marimo--render "a" state)
+        (goto-char (plist-get (cadr (marimo--cells)) :begin))
+        (let ((inhibit-read-only t))
+          (insert ":results:\n:results:\n"))
+        (marimo--render "a" state)
+        (should (= (how-many "^#\\+RESULTS:" (point-min) (point-max)) 1))
+        (should (= (how-many "^:results:" (point-min) (point-max)) 1))
+        (should (= (length (marimo--cells)) 2))))))
+
+(ert-deftest marimo-renderer-new-session-resolves-display-window ()
+  "Creating a renderer resolves the display window before computing its width."
+  (marimo-test--buffer
+    (let (resized)
+      (cl-letf (((symbol-function 'marimo-renderer--start) #'ignore)
+                ((symbol-function 'marimo-renderer--new-session)
+                 (lambda (_) (list :session nil :widget 'fake :window nil
+                                   :ready nil :pending nil)))
+                ((symbol-function 'set-xwidget-query-on-exit-flag) #'ignore)
+                ((symbol-function 'xwidget-resize)
+                 (lambda (_ width height) (setq resized (list width height)))))
+        (marimo-renderer-render "a" '(:output (:mimetype "text/html" :data "<marimo-table/>")))
+        (should (= (car resized) (max 200 (- (window-body-width (selected-window) t) 32))))
+        (should (= (cadr resized) 320))
+        (should (= (hash-table-count marimo-renderer--widgets) 1))))))
 
 (ert-deftest marimo-renderer-claim-window-keeps-overlay-in-one-window ()
   "An xwidget overlay belongs to one window and moves only after that window closes."
