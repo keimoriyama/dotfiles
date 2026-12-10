@@ -2271,6 +2271,21 @@ macOS ではローカルの Parquet ファイルを ~emacs-egui~ の Web バッ�
   (keymap-global-set "C-c d p" #'emacs-parquet-explorer-open))
 #+end_src
 
+大規模な Parquet をページ単位で閲覧する場合は、DuckDB で必要な行だけを読む
+~parquet-view~ も使える (=C-c d v=)。
+DuckDB データベースファイル (=.duckdb=) には、SQL の結果を同じページ表示で
+閲覧できる ~parquet-view-open-db~ も使える (=C-c d d=)。
+SQLite データベースファイルは ~parquet-view-open-sqlite~ で
+同じページ表示を使える (=C-c d s=)。
+#+begin_src emacs-lisp
+(autoload 'parquet-view-open "parquet-view" nil t)
+(keymap-global-set "C-c d v" #'parquet-view-open)
+(autoload 'parquet-view-open-db "parquet-view" nil t)
+(keymap-global-set "C-c d d" #'parquet-view-open-db)
+(autoload 'parquet-view-open-sqlite "parquet-view" nil t)
+(keymap-global-set "C-c d s" #'parquet-view-open-sqlite)
+#+end_src
+
 ** rsync-mode
 rsync でプロジェクトをリモートホストへ同期する。デプロイ先の紐付けは
 プロジェクト固有なので init.el には書かず、各プロジェクトルートの

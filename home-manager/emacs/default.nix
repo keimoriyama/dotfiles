@@ -132,6 +132,8 @@ in {
       emacsPackage
       emacs-lsp-booster
       curl
+      duckdb
+      sqlite
     ];
   };
 }
