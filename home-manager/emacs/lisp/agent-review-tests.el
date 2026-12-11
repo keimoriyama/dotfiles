@@ -167,6 +167,98 @@
                          (sort (list topic initial) #'string<))))
       (delete-directory root t))))
 
+(ert-deftest agent-review-stage-stages-only-the-selected-hunk ()
+  "Staging a hunk applies only that hunk and refreshes the Git diff."
+  (let* ((s (agent-review--make-session :mode 'git :root "/r/"))
+         (hunk '(:kind hunk :file "values.txt" :text "@@ -1 +1 @@"))
+         (diff (concat "diff --git a/values.txt b/values.txt\n"
+                       "--- a/values.txt\n"
+                       "+++ b/values.txt\n"
+                       "@@ -1 +1 @@\n"
+                       "-old 2\n"
+                       "+new 2\n"
+                       "@@ -18 +18 @@\n"
+                       "-old 18\n"
+                       "+new 18\n"))
+         git-root git-args applied-root applied-patch refreshed)
+    (cl-letf (((symbol-function 'agent-review--current) (lambda () s))
+              ((symbol-function 'agent-review--review-target-at-point)
+               (lambda (_) (list "values.txt" hunk nil)))
+              ((symbol-function 'agent-review--git)
+               (lambda (root &rest args)
+                 (setq git-root root
+                       git-args args)
+                 diff))
+              ((symbol-function 'agent-review--git-apply)
+               (lambda (root patch)
+                 (setq applied-root root
+                       applied-patch patch)))
+              ((symbol-function 'agent-review--refresh-content)
+               (lambda () (setq refreshed t))))
+      (agent-review-stage))
+    (should (equal git-root "/r/"))
+    (should (equal (car (last git-args)) ":(literal)values.txt"))
+    (should (equal applied-root "/r/"))
+    (should (string-match-p "^\\+new 2$" applied-patch))
+    (should-not (string-match-p "new 18" applied-patch))
+    (should refreshed)))
+
+(ert-deftest agent-review-stage-adds-the-file-outside-a-hunk ()
+  "Staging outside a hunk adds the whole file to the regular index."
+  (let ((s (agent-review--make-session :mode 'git :root "/r/"))
+        git-call refreshed)
+    (cl-letf (((symbol-function 'agent-review--current) (lambda () s))
+              ((symbol-function 'agent-review--review-target-at-point)
+               (lambda (_) (list "new.txt" nil nil)))
+              ((symbol-function 'agent-review--git)
+               (lambda (root &rest args)
+                 (setq git-call (cons root args))
+                 ""))
+              ((symbol-function 'agent-review--git-apply)
+               (lambda (&rest _) (error "File staging must not apply a patch")))
+              ((symbol-function 'agent-review--refresh-content)
+               (lambda () (setq refreshed t))))
+      (agent-review-stage))
+    (should (equal git-call '("/r/" "add" "--all" "--" ":(literal)new.txt")))
+    (should refreshed)))
+
+(ert-deftest agent-review-stage-rejects-non-working-tree-reviews ()
+  "File reviews and selected commits reject staging before calling Git."
+  (dolist (s (list (agent-review--make-session :mode 'files :root "/r/")
+                   (agent-review--make-session
+                    :mode 'git :root "/r/" :revision "deadbeef")))
+    (cl-letf (((symbol-function 'agent-review--current) (lambda () s))
+              ((symbol-function 'agent-review--git)
+               (lambda (&rest _) (error "Git must not be called"))))
+      (should-error (agent-review-stage) :type 'user-error))))
+
+(ert-deftest agent-review-stage-rejects-a-stale-hunk-without-refreshing ()
+  "A missing hunk does not change the index or refresh the review."
+  (let ((s (agent-review--make-session :mode 'git :root "/r/"))
+        refreshed)
+    (cl-letf (((symbol-function 'agent-review--current) (lambda () s))
+              ((symbol-function 'agent-review--review-target-at-point)
+               (lambda (_) (list "values.txt"
+                                 '(:kind hunk :file "values.txt" :text "@@ -1 +1 @@")
+                                 nil)))
+              ((symbol-function 'agent-review--git) (lambda (&rest _) ""))
+              ((symbol-function 'agent-review--git-apply)
+               (lambda (&rest _) (error "A stale hunk must not be applied")))
+              ((symbol-function 'agent-review--refresh-content)
+               (lambda () (setq refreshed t))))
+      (should-error (agent-review-stage) :type 'user-error))
+    (should-not refreshed)))
+
+(ert-deftest agent-review-working-tree-entries-match-the-regular-git-diff ()
+  "Legacy session ids never filter the working tree's regular Git diff."
+  (let* ((entries '((:kind file :file "values.txt")
+                    (:kind add :file "values.txt" :new 1 :text "new")))
+         (key (agent-review--review-key entries "values.txt"))
+         (s (agent-review--make-session :mode 'git :root "/r/"
+                                      :reviewed (list key)))
+         (agent-review--session s))
+    (should (equal (agent-review--visible-entries entries) entries))))
+
 (ert-deftest agent-review-mark-reviewed-hides-only-the-selected-hunk-without-git ()
   "Marking one hunk reviewed hides only that hunk and never invokes Git."
   (let* ((entries (agent-review--parse-diff
@@ -180,7 +272,7 @@
                            "+new 18\n")))
          (hunk (cl-find 'hunk entries :key (lambda (e) (plist-get e :kind))))
          (s (agent-review--make-session
-             :id "reviewed" :mode 'git :root "/r/"))
+             :id "reviewed" :mode 'git :root "/r/" :revision "deadbeef"))
          (agent-review-directory (make-temp-file "agent-review-test-" t)))
     (unwind-protect
         (with-temp-buffer
@@ -215,7 +307,7 @@
                            "+new 18\n")))
          (hunk (cl-find 'hunk entries :key (lambda (e) (plist-get e :kind))))
          (key (agent-review--review-key entries "values.txt" hunk))
-         (s (agent-review--make-session :mode 'git :root "/r/" :reviewed (list key)))
+         (s (agent-review--make-session :mode 'git :root "/r/" :revision "deadbeef" :reviewed (list key)))
          (changed (copy-tree entries)))
     (with-temp-buffer
       (agent-review-mode)
@@ -240,7 +332,7 @@
   (let* ((entries '((:kind file :file "new.txt" :note "untracked")
                     (:kind add :file "new.txt" :new 1 :text "new")))
          (key (agent-review--review-key entries "new.txt"))
-         (s (agent-review--make-session :mode 'git :root "/r/" :reviewed (list key))))
+         (s (agent-review--make-session :mode 'git :root "/r/" :revision "deadbeef" :reviewed (list key))))
     (with-temp-buffer
       (agent-review-mode)
       (setq agent-review--session s)
@@ -301,7 +393,7 @@
                            "+new\n")))
          (hunk (cl-find 'hunk entries :key (lambda (e) (plist-get e :kind))))
          (s (agent-review--make-session
-             :mode 'git :root "/r/"
+             :mode 'git :root "/r/" :revision "deadbeef"
              :comments '((:id "c_1" :file "values.txt" :side "new"
                           :start_line 1 :end_line 1))))
          (changed nil))
@@ -515,10 +607,10 @@
             (should (eq (buffer-local-value 'agent-review--session buffer) normalized))))
       (kill-buffer buffer))))
 
-(ert-deftest agent-review-mode-binds-reviewed-and-commit-selection ()
-  "A Git review can mark a hunk reviewed with s and open the commit picker with S."
+(ert-deftest agent-review-mode-binds-staging-and-commit-selection ()
+  "A Git review can stage a hunk with s and open the commit picker with S."
   (should (eq (keymap-lookup agent-review-mode-map "s")
-              #'agent-review-mark-reviewed))
+              #'agent-review-stage))
   (should (eq (keymap-lookup agent-review-mode-map "S")
               #'agent-review-select-commit)))
 

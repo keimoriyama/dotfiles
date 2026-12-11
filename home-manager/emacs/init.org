@@ -242,6 +242,10 @@ TTY や対話シェルを条件にした環境設定もコマンド実行時に�
    'tramp-login-interactive-zsh))
 #+end_src
 
+**** TRAMP-RPC
+JSON-RPC でリモートファイルを扱う TRAMP バックエンド。=/rpc:user@host:/path=
+形式で指定すると使える。autoload があるので起動設定は要らない。
+
 *** パフォーマンス
 **** gcmh
 #+begin_src emacs-lisp
@@ -435,8 +439,16 @@ final segment does not show the tail of a longer previous one."
                nil
                (window-parameters (mode-line-format . none))))
 
+(defun my/embark-copy-absolute-file-path (file)
+  "FILE の絶対パスを `kill-ring' に保存する。"
+  (interactive "FFile: ")
+  (let ((path (expand-file-name file)))
+    (kill-new path)
+    (message "Copied: %s" path)))
+
 (with-eval-after-load 'embark
-  (require 'embark-consult))
+  (require 'embark-consult)
+  (keymap-set embark-file-map "P" #'my/embark-copy-absolute-file-path))
 
 (defun embark-which-key-indicator ()
   "An embark indicator that displays keymaps using which-key.
@@ -1660,11 +1672,13 @@ org-mycal-export
 #+end_src
 
 *** json-ts-mode
-JSON ファイルは ~jq~ で2スペースインデントに整形して表示する。
+JSON と JSON Lines (~.jsonl~) のファイルは ~jq~ で2スペースインデントに整形して表示する。
 ~jq~ がない環境では Emacs 標準の JSON 整形を使う。
 ~C-c C-r~ (~M-x kei/json-toggle-raw~) で raw JSON と整形後の表示を切り替える。
 未編集なら開いた時点の raw を復元し、整形表示の編集後は編集内容を保持する。
-整形できない JSON と、1行1値を保つ必要がある ~.jsonl~ は raw JSON のまま表示する。
+~.jsonl~ は整形表示のまま保存すると1行1値の形式が崩れるため、整形表示を読み取り専用にする。
+編集するときは raw 表示に切り替える。
+整形できないファイルと、~kei/json-lines-format-max-size~ (10M文字) を超える ~.jsonl~ は raw のまま表示する。
 #+begin_src emacs-lisp
 (require 'kei-json)
 
@@ -2137,8 +2151,9 @@ C-c C-c でラウンドを終えると未解決コメントを agent-shell に�
 エージェントがセッションディレクトリの =replies.json= に返信を書くと次のラウンドが始まる。
 agent-shell が無いときや送信先で空入力したときは指示を kill ring に入れる。
 返信待ちの間に C-c C-c を押すと同じ指示を送り直し、N で返信を待たずに次のラウンドへ進む。
-Git レビューでは =s= で hunk (なければファイル) をレビュー済みにして表示から除外する。
-Git の index や working tree は変更せず、対象の差分が変わると再表示する。
+Git レビューでは、通常の index と working tree の =git diff= を表示する。
+=s= で hunk (なければファイル) を通常の Git index にステージし、=HEAD= と working tree は変更しない。
+ステージ後にソースコードを編集した場合は、新たな未ステージ差分だけを表示する。
 =S= でローカルコミットまたは未コミット差分を選択する。
 =f= ではそのバッファに表示するファイルを選択する。
 =agent-review-hidden-file-globs= には =("*.out" "logs/*")= のようなワイルドカードを
@@ -2259,6 +2274,15 @@ agent-shell-manager と重複していたので、そちらは外してこちら
 #+end_src
 
 * その他ツール
+** ghostel
+libghostty-vt を使う端末エミュレータ。~M-x ghostel~ で起動する。
+ネイティブモジュールは Nix store のパッケージには書き込まず、
+~/.emacs.d/ghostel/ に保存する。初回起動時は案内に従ってモジュールを導入する。
+#+begin_src emacs-lisp
+(setq ghostel-module-directory
+      (expand-file-name "ghostel/" user-emacs-directory))
+#+end_src
+
 ** arto
 #+begin_src emacs-lisp
 (setq arto-path (expand-file-name "~/Applications/Home Manager Apps/Arto.app/"))

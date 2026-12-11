@@ -1,0 +1,82 @@
+diff --git a/src/nsterm.m b/src/nsterm.m
+--- a/src/nsterm.m
++++ b/src/nsterm.m
+@@ -2893,5 +2893,78 @@ ns_scroll_run (struct window *w, struct run *run)
+   block_input ();
+
++#ifdef HAVE_XWIDGETS
++  /* Move xwidget views together with the scrolled text, as X11 and
++     pure GTK already do.  */
++  for (NSView *subview in [FRAME_NS_VIEW (f) subviews])
++    {
++      if (![subview isKindOfClass:[XvWindow class]])
++        continue;
++
++      struct xwidget_view *view = ((XvWindow *) subview).xv;
++      if (view && !view->hidden && XWINDOW (view->w) == w)
++        {
++          int window_y = view->y + view->clip_top;
++          int window_height = view->clip_bottom - view->clip_top;
++
++          if (window_height == 0)
++            {
++              nsxwidget_hide_view (view);
++              continue;
++            }
++
++          Emacs_Rectangle r1, r2, result;
++          r1.x = w->pixel_left;
++          r1.y = from_y;
++          r1.width = w->pixel_width;
++          r1.height = height;
++          r2 = r1;
++          r2.y = window_y;
++          r2.height = window_height;
++
++          bool intersects_p =
++            gui_intersect_rectangles (&r1, &r2, &result);
++
++          if (intersects_p)
++            {
++              int new_y = view->y + (to_y - from_y);
++              int text_area_x, text_area_y, text_area_width, text_area_height;
++              int clip_top, clip_bottom;
++
++              window_box (w, view->area, &text_area_x, &text_area_y,
++                          &text_area_width, &text_area_height);
++
++              view->y = new_y;
++              clip_top = 0;
++              clip_bottom = XXWIDGET (view->model)->height;
++
++              if (new_y < text_area_y)
++                clip_top = text_area_y - new_y;
++
++              if (new_y + clip_bottom > text_area_y + text_area_height)
++                clip_bottom -= (new_y + clip_bottom)
++                  - (text_area_y + text_area_height);
++
++              view->clip_top = clip_top;
++              view->clip_bottom = clip_bottom;
++
++              if (view->clip_bottom - view->clip_top <= 0)
++                nsxwidget_hide_view (view);
++              else
++                {
++                  nsxwidget_move_view (view, view->x + view->clip_left,
++                                       view->y + view->clip_top);
++                  nsxwidget_resize_view (view,
++                                         view->clip_right - view->clip_left,
++                                         view->clip_bottom - view->clip_top);
++                  nsxwidget_move_widget_in_view (view, -view->clip_left,
++                                                 -view->clip_top);
++                  nsxwidget_set_needsdisplay (view);
++                }
++            }
++        }
++    }
++#endif
++
+   gui_clear_cursor (w);
+
+   {

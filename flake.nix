@@ -15,6 +15,10 @@
       url = "github:nix-community/emacs-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    emacs-tramp-rpc = {
+      url = "github:ArthurHeymans/emacs-tramp-rpc";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     org-babel.url = "github:emacs-twist/org-babel";
     flake-parts.url = "github:hercules-ci/flake-parts";
     brew-nix = {
@@ -69,6 +73,7 @@
     nixos-wsl,
     agent-skills-nix,
     emacs-overlay,
+    emacs-tramp-rpc,
     brew-nix,
     ...
   }:
@@ -83,6 +88,7 @@
         config.allowUnfree = true;
         overlays = [
           (import emacs-overlay)
+          emacs-tramp-rpc.overlays.default
           brew-nix.overlays.default
         ];
       };

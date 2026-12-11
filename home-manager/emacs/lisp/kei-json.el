@@ -2,8 +2,10 @@
 
 ;;; Commentary:
 
-;; Show JSON with two-space indentation and keep the source available for
-;; switching back to its raw representation.
+;; Show JSON and JSON Lines with two-space indentation and keep the source
+;; available for switching back to its raw representation.  A formatted
+;; JSON Lines view is read-only because saving it would break the
+;; one-value-per-line format.
 
 ;;; Code:
 
@@ -22,8 +24,48 @@
 (defvar-local kei/json--formatted-tick nil
   "`buffer-chars-modified-tick' right after the formatted view was inserted.")
 
+(defvar-local kei/json--saved-read-only nil
+  "`buffer-read-only' before a JSON Lines buffer was made read-only.")
+
+(defvar kei/json-lines-format-max-size (* 10 1024 1024)
+  "JSON Lines buffers larger than this many characters are opened raw.
+Formatting multiplies the buffer size, which large datasets cannot afford.")
+
+(defun kei/json--lines-p ()
+  "Return non-nil when the current buffer visits a JSON Lines file."
+  (and buffer-file-name (string-suffix-p ".jsonl" buffer-file-name)))
+
+(defun kei/json--pretty-print-value (source)
+  "Return the single JSON value SOURCE indented by Emacs's formatter."
+  (with-temp-buffer
+    (insert source)
+    (let ((json-encoding-default-indentation "  "))
+      (json-pretty-print-buffer))
+    (goto-char (point-max))
+    (skip-chars-backward " \t\n\r")
+    (delete-region (point) (point-max))
+    (insert "\n")
+    (buffer-string)))
+
+(defun kei/json--format-built-in (source)
+  "Return each JSON value in SOURCE indented by Emacs's formatter.
+SOURCE may hold several values, as JSON Lines does."
+  ;; Reject empty input the way a single-value parse would.
+  (when (string-blank-p source)
+    (json-parse-string source))
+  (with-temp-buffer
+    (insert source)
+    (goto-char (point-min))
+    (let (values)
+      (while (progn (skip-chars-forward " \t\n\r") (not (eobp)))
+        (let ((start (point)))
+          (json-parse-buffer)
+          (push (buffer-substring-no-properties start (point)) values)))
+      (mapconcat #'kei/json--pretty-print-value (nreverse values) ""))))
+
 (defun kei/json--format (source)
   "Return SOURCE as two-space-indented JSON.
+SOURCE may hold several values, as JSON Lines does.
 Use jq when available, otherwise use Emacs's JSON formatter."
   (if-let* ((jq (executable-find "jq")))
       (with-temp-buffer
@@ -33,16 +75,7 @@ Use jq when available, otherwise use Emacs's JSON formatter."
           (unless (and (integerp status) (zerop status))
             (error "jq failed with status %s" status))
           (buffer-string)))
-    (ignore (json-parse-string source))
-    (with-temp-buffer
-      (insert source)
-      (let ((json-encoding-default-indentation "  "))
-        (json-pretty-print-buffer))
-      (goto-char (point-max))
-      (skip-chars-backward " \t\n\r")
-      (delete-region (point) (point-max))
-      (insert "\n")
-      (buffer-string))))
+    (kei/json--format-built-in source)))
 
 ;;;###autoload
 (defun kei/json-toggle-raw ()
@@ -60,6 +93,8 @@ Use jq when available, otherwise use Emacs's JSON formatter."
           (insert (if (equal current kei/json--formatted-source)
                       kei/json--raw-source
                     current))
+          (when (kei/json--lines-p)
+            (setq buffer-read-only kei/json--saved-read-only))
           (setq kei/json--formatted-view nil
                 kei/json--formatted-source nil))
       (let* ((raw (buffer-substring-no-properties (point-min) (point-max)))
@@ -69,7 +104,10 @@ Use jq when available, otherwise use Emacs's JSON formatter."
         (insert formatted)
         (setq kei/json--formatted-source formatted
               kei/json--formatted-tick (buffer-chars-modified-tick)
-              kei/json--formatted-view t)))
+              kei/json--formatted-view t)
+        (when (kei/json--lines-p)
+          (setq kei/json--saved-read-only buffer-read-only
+                buffer-read-only t))))
     (goto-char (min position (point-max)))
     (set-buffer-modified-p modified)
     (when (called-interactively-p 'interactive)
@@ -83,15 +121,19 @@ buffer untouched, so the tick alone cannot tell it was reverted."
 
 ;;;###autoload
 (defun kei/json-format-on-open ()
-  "Format the current JSON file, leaving JSON Lines and invalid JSON raw.
+  "Format the current JSON file, leaving invalid and oversized files raw.
 A plain `revert-buffer' runs this from both the major-mode hook and
 `after-revert-hook'; the second run finds the view it just formatted and
 leaves it alone, so the raw source stays the file's text."
   (when (and buffer-file-name
-             (not (string-suffix-p ".jsonl" buffer-file-name)))
+             (not (and (kei/json--lines-p)
+                       (> (buffer-size) kei/json-lines-format-max-size))))
     (add-hook 'before-revert-hook #'kei/json--forget-formatted-tick nil t)
-    (unless (and kei/json--formatted-view
-                 (eql kei/json--formatted-tick (buffer-chars-modified-tick)))
+    (if (and kei/json--formatted-view
+             (eql kei/json--formatted-tick (buffer-chars-modified-tick)))
+        ;; Reverting resets `buffer-read-only' from the file's permissions.
+        (when (kei/json--lines-p)
+          (setq buffer-read-only t))
       (setq kei/json--raw-source nil
             kei/json--formatted-view nil
             kei/json--formatted-source nil)

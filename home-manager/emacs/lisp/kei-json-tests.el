@@ -68,7 +68,7 @@
       (should-not kei/json--formatted-view))))
 
 (ert-deftest kei-json-open-formats-json-but-preserves-special-inputs ()
-  "Opening formats JSON, but skips JSON Lines and retains malformed JSON."
+  "Opening formats JSON and JSON Lines, but retains malformed JSON."
   (cl-letf (((symbol-function 'executable-find)
              (lambda (&rest _) nil)))
     (with-temp-buffer
@@ -81,13 +81,58 @@
       (setq buffer-file-name "/tmp/kei-json-test.jsonl")
       (insert "{\"a\":1}\n{\"a\":2}\n")
       (kei/json-format-on-open)
-      (should (equal "{\"a\":1}\n{\"a\":2}\n" (buffer-string)))
-      (should-not kei/json--formatted-view))
+      (should (equal "{\n  \"a\": 1\n}\n{\n  \"a\": 2\n}\n" (buffer-string)))
+      (should kei/json--formatted-view))
     (with-temp-buffer
       (setq buffer-file-name "/tmp/kei-json-invalid.json")
       (insert "{\"a\":")
       (kei/json-format-on-open)
       (should (equal "{\"a\":" (buffer-string)))
+      (should-not kei/json--formatted-view))))
+
+(ert-deftest kei-json-lines-formats-with-jq ()
+  "jq formats every value of a JSON Lines buffer."
+  (skip-unless (executable-find "jq"))
+  (with-temp-buffer
+    (setq buffer-file-name "/tmp/kei-json-test.jsonl")
+    (insert "{\"a\":[1]}\n{\"b\":2}\n")
+    (kei/json-format-on-open)
+    (should (equal "{\n  \"a\": [\n    1\n  ]\n}\n{\n  \"b\": 2\n}\n"
+                   (buffer-string)))))
+
+(ert-deftest kei-json-lines-formatted-view-is-read-only-until-raw ()
+  "Saving a formatted JSON Lines view would break one value per line."
+  (cl-letf (((symbol-function 'executable-find)
+             (lambda (&rest _) nil)))
+    (with-temp-buffer
+      (setq buffer-file-name "/tmp/kei-json-test.jsonl")
+      (insert "{\"a\":1}\n{\"a\":2}\n")
+      (set-buffer-modified-p nil)
+      (kei/json-format-on-open)
+      (should buffer-read-only)
+      (should-error (insert "x") :type 'buffer-read-only)
+      (kei/json-toggle-raw)
+      (should (equal "{\"a\":1}\n{\"a\":2}\n" (buffer-string)))
+      (should-not buffer-read-only)
+      (should-not (buffer-modified-p)))))
+
+(ert-deftest kei-json-lines-keeps-invalid-and-oversized-files-raw ()
+  "A malformed line or a file above the size limit leaves the buffer raw."
+  (cl-letf (((symbol-function 'executable-find)
+             (lambda (&rest _) nil)))
+    (with-temp-buffer
+      (setq buffer-file-name "/tmp/kei-json-test.jsonl")
+      (insert "{\"a\":1}\n{\"a\":\n")
+      (kei/json-format-on-open)
+      (should (equal "{\"a\":1}\n{\"a\":\n" (buffer-string)))
+      (should-not kei/json--formatted-view)
+      (should-not buffer-read-only))
+    (with-temp-buffer
+      (setq buffer-file-name "/tmp/kei-json-test.jsonl")
+      (insert "{\"a\":1}\n")
+      (let ((kei/json-lines-format-max-size 3))
+        (kei/json-format-on-open))
+      (should (equal "{\"a\":1}\n" (buffer-string)))
       (should-not kei/json--formatted-view))))
 
 (define-derived-mode kei-json-tests-mode prog-mode "JSON-test"

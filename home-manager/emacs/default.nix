@@ -17,8 +17,19 @@
       type == "regular" && lib.hasSuffix ".el" name && !lib.hasSuffix "-tests.el" name)
     (builtins.readDir sourceDir))) [./lisp ./marimo ./org-notion-sync]);
 
+  emacsBase =
+    if pkgs.stdenv.hostPlatform.isDarwin
+    then
+      pkgs.emacs.overrideAttrs (previousAttrs: {
+        patches = (previousAttrs.patches or [ ]) ++ [
+          ./patches/emacs-ns-xwidget-scroll.diff
+        ];
+      })
+    else
+      pkgs.emacs;
+
   emacsPkgs = pkgs.emacsWithPackagesFromUsePackage {
-    package = pkgs.emacs;
+    package = emacsBase;
     config = builtins.toFile "empty.el" "";
     extraEmacsPackages = import ./epkgs.nix {inherit pkgs sources;};
   };
@@ -46,7 +57,7 @@
             cp -R ${emacsPkgs}/Applications/Emacs.app "$app"
             chmod -R u+w "$app"
             rm "$app/Contents/MacOS/Emacs" "$app/Contents/MacOS/.Emacs-wrapped"
-            cp ${pkgs.emacs}/Applications/Emacs.app/Contents/MacOS/Emacs "$app/Contents/MacOS/Emacs"
+            cp ${emacsBase}/Applications/Emacs.app/Contents/MacOS/Emacs "$app/Contents/MacOS/Emacs"
             chmod u+w "$app/Contents/MacOS/Emacs"
 
             EMACS_LOAD_PATH="$(${emacsPkgs}/bin/emacs -Q --batch \
@@ -119,7 +130,7 @@ in {
         ".emacs.d/lisp/marimo-renderer-vendor".source = marimoRendererAssets;
         ".emacs.d/lisp/marimo-lsp-compat.py".source = ./marimo/marimo-lsp-compat.py;
         ".emacs.d/early-init.el".text = tangleOrg ./early-init.org;
-        ".emacs.d/misc/yasnippet.org".source = ./yasnippet.org;
+        ".emacs.d/misc/yasnippet.org".source = ./snippets/yasnippet.org;
         # recursive=true で実ディレクトリ + ファイルごとのシンボリンクにし、
         # 既存の ~/.emacs.d/snippets との衝突や yasnippet 側からの
         # 書き込み（新規スニペット等）と共存できるようにする

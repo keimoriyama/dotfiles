@@ -544,6 +544,14 @@ A session still waiting for the agent resumes watching for its replies."
   "Run git with ARGS in ROOT; return its trimmed output or nil on failure."
   (ignore-errors (string-trim (apply #'agent-review--git root args))))
 
+(defun agent-review--git-apply (root patch)
+  "Apply PATCH to ROOT's regular Git index."
+  (let ((file (make-temp-file "agent-review-" nil ".patch" patch)))
+    (unwind-protect
+        (agent-review--git root "apply" "--cached" "--unidiff-zero"
+                           "--whitespace=nowarn" file)
+      (delete-file file))))
+
 (defun agent-review--git-toplevel (dir)
   "Return the top level of the git repository containing DIR."
   (or (agent-review--git-try dir "rev-parse" "--show-toplevel")
@@ -745,6 +753,18 @@ the faces whether or not font-lock is on in the review buffer."
   (when-let* ((unit (agent-review--review-unit entries file hunk)))
     (secure-hash 'sha1 (prin1-to-string unit))))
 
+(defun agent-review--hunk-patch (diff hunk)
+  "Return DIFF reduced to HUNK, preserving its file headers."
+  (when-let* ((heading (plist-get hunk :text))
+              (first-hunk (string-match "^@@ " diff))
+              (start (string-match (concat "^" (regexp-quote heading) "$")
+                                   diff first-hunk)))
+    (let ((end (if (string-match "\n@@ " diff start)
+                   (1+ (match-beginning 0))
+                 (length diff))))
+      (concat (substring diff 0 first-hunk)
+              (substring diff start end)))))
+
 (defun agent-review--without-reviewed-entries (entries reviewed)
   "Return ENTRIES without the files and hunks whose ids are in REVIEWED."
   (if (null reviewed)
@@ -775,7 +795,7 @@ the faces whether or not font-lock is on in the review buffer."
                  collect entry)))))
 
 (defun agent-review--visible-entries (entries)
-  "Return ENTRIES selected for display and not yet marked reviewed."
+  "Return ENTRIES selected for display, with historical review ids applied."
   (let ((selected
          (cl-remove-if-not
           (lambda (entry)
@@ -785,6 +805,7 @@ the faces whether or not font-lock is on in the review buffer."
           entries)))
     (agent-review--without-reviewed-entries
      selected (and agent-review--session
+                   (agent-review--session-revision agent-review--session)
                    (agent-review--session-reviewed agent-review--session)))))
 
 (defun agent-review--review-files (s)
@@ -1011,7 +1032,10 @@ the faces whether or not font-lock is on in the review buffer."
             (length (agent-review--unresolved (agent-review-session-comments s)))
             (if (eq (agent-review-session-mode s) 'files) "  d review diff" "")
             (if (eq (agent-review-session-mode s) 'git)
-                "  s mark reviewed  S select commit" "")
+                (if (agent-review--session-revision s)
+                    "  S select commit"
+                  "  s stage  S select commit")
+              "")
             (if (equal (agent-review-session-state s) "reviewing") "finish" "send again"))))
 
 ;;;; Buffers and file watching
@@ -1658,24 +1682,29 @@ restrict the target to HUNK's old- and new-side lines."
                       locations)))
          open)))))
 
+(defun agent-review--review-target-at-point (s)
+  "Return (FILE HUNK ENTRIES) for the review target of S at point."
+  (let* ((pos (max (point-min) (1- (point))))
+         (hunk (or (get-text-property (point) 'agent-review-hunk)
+                   (get-text-property pos 'agent-review-hunk)))
+         (loc (or (get-text-property (point) 'agent-review-line)
+                  (get-text-property pos 'agent-review-line)))
+         (file (or (plist-get hunk :file)
+                   (plist-get loc :file)
+                   (get-text-property (point) 'agent-review-file)
+                   (get-text-property pos 'agent-review-file))))
+    (unless file (user-error "No file or hunk at point"))
+    (list file hunk (agent-review--cached-entries s))))
+
 (defun agent-review-mark-reviewed ()
-  "Mark the hunk at point reviewed, or the whole file when outside a hunk.
-This changes only the review session, never the Git index or working tree."
+  "Mark a hunk or file reviewed only in a selected commit review."
   (interactive)
   (let ((s (agent-review--current)))
     (unless (eq (agent-review-session-mode s) 'git)
       (user-error "Only Git reviews can be marked reviewed"))
-    (let* ((pos (max (point-min) (1- (point))))
-           (hunk (or (get-text-property (point) 'agent-review-hunk)
-                     (get-text-property pos 'agent-review-hunk)))
-           (loc (or (get-text-property (point) 'agent-review-line)
-                    (get-text-property pos 'agent-review-line)))
-           (file (or (plist-get hunk :file)
-                     (plist-get loc :file)
-                     (get-text-property (point) 'agent-review-file)
-                     (get-text-property pos 'agent-review-file)))
-           (entries (agent-review--cached-entries s)))
-      (unless file (user-error "No file or hunk at point"))
+    (unless (agent-review--session-revision s)
+      (user-error "Working-tree reviews use Git staging instead"))
+    (pcase-let ((`(,file ,hunk ,entries) (agent-review--review-target-at-point s)))
       (when-let* ((comment (agent-review--review-conflict
                             (agent-review-session-comments s) file hunk
                             (and hunk entries))))
@@ -1688,6 +1717,33 @@ This changes only the review session, never the Git index or working tree."
       (agent-review--changed s)
       (message "Marked %s%s as reviewed" file (if hunk " hunk" "")))))
 
+(defun agent-review-stage ()
+  "Stage the hunk at point, or the whole file when outside a hunk.
+Use the repository's regular Git index and leave the working tree unchanged."
+  (interactive)
+  (let ((s (agent-review--current)))
+    (unless (eq (agent-review-session-mode s) 'git)
+      (user-error "Only Git reviews can be staged"))
+    (when (agent-review--session-revision s)
+      (user-error "Changes from a selected commit cannot be staged"))
+    (pcase-let* ((`(,file ,hunk ,_) (agent-review--review-target-at-point s))
+                 (root (agent-review-session-root s)))
+      (if (null hunk)
+          (agent-review--git root "add" "--all" "--" (concat ":(literal)" file))
+        (let* ((diff (agent-review--git
+                      root "-c" "core.quotePath=false" "diff"
+                      "--no-color" "--no-ext-diff"
+                      "--src-prefix=a/" "--dst-prefix=b/" "--"
+                      (concat ":(literal)" file)))
+               (patch (agent-review--hunk-patch diff hunk)))
+          (unless patch
+            (user-error "The review target is no longer present; refresh the review"))
+          (agent-review--git-apply root patch)))
+      (when (timerp agent-review--poll-timer)
+        (setq agent-review--git-state (agent-review--git-state root)))
+      (agent-review--refresh-content)
+      (message "Staged %s%s" file (if hunk " hunk" "")))))
+
 (defvar-keymap agent-review-mode-map
   :parent special-mode-map
   "c" #'agent-review-comment
@@ -1699,7 +1755,7 @@ This changes only the review session, never the Git index or working tree."
   "n" #'agent-review-next-comment
   "p" #'agent-review-previous-comment
   "f" #'agent-review-select-files
-  "s" #'agent-review-mark-reviewed
+  "s" #'agent-review-stage
   "S" #'agent-review-select-commit
   "d" #'agent-review-toggle-round-diff
   "N" #'agent-review-new-round
@@ -1708,7 +1764,7 @@ This changes only the review session, never the Git index or working tree."
 
 ;; `defvar-keymap' keeps an existing map when this file is reloaded.
 (keymap-set agent-review-mode-map "f" #'agent-review-select-files)
-(keymap-set agent-review-mode-map "s" #'agent-review-mark-reviewed)
+(keymap-set agent-review-mode-map "s" #'agent-review-stage)
 (keymap-set agent-review-mode-map "S" #'agent-review-select-commit)
 
 (define-derived-mode agent-review-mode special-mode "Agent-Review"

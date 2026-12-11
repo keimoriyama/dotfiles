@@ -20,6 +20,7 @@ in
       puni
       which-key
       exec-path-from-shell
+      tramp-rpc
       ddskk
       ddskk-posframe
       rainbow-delimiters
@@ -35,6 +36,9 @@ in
       packages.arto
       packages.rsync-mode
       packages.emacs-egui
+
+      # terminal
+      ghostel
 
       # completion
       corfu
