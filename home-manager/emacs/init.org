@@ -2278,9 +2278,15 @@ agent-shell-manager と重複していたので、そちらは外してこちら
 libghostty-vt を使う端末エミュレータ。~M-x ghostel~ で起動する。
 ネイティブモジュールは Nix store のパッケージには書き込まず、
 ~/.emacs.d/ghostel/ に保存する。初回起動時は案内に従ってモジュールを導入する。
+~C-t~ は他のウィンドウへ移動するため、端末入力モードでも Emacs 側へ渡す。
 #+begin_src emacs-lisp
 (setq ghostel-module-directory
       (expand-file-name "ghostel/" user-emacs-directory))
+
+(with-eval-after-load 'ghostel
+  (add-to-list 'ghostel-keymap-exceptions "C-t")
+  (ghostel--rebuild-semi-char-keymap)
+  (keymap-set ghostel-char-mode-map "C-t" nil))
 #+end_src
 
 ** arto
