@@ -217,29 +217,23 @@ emacsclient 用にサーバーを起動する。モードラインには桁番�
 #+end_src
 
 **** TRAMP のリモート環境
-~async-shell-command~ が使うリモートの ~/bin/sh~ に、zsh と共通の環境設定を
-読み込ませる。TRAMP は既定で =ENV= を空にするため、明示的な設定が必要。
-
-SSH では login + interactive の zsh と direct async process を使い、
-TTY や対話シェルを条件にした環境設定もコマンド実行時に反映する。
+~async-shell-command~ は、接続先の =$SHELL= をログイン・対話モードで起動する。
+シェルの種類や設定ファイルの配置は接続先に従い、ローカルの環境を持ち込まない。
+TRAMP の通信用シェルは既定の POSIX sh のままにする。
 
 #+begin_src emacs-lisp
 (with-eval-after-load 'tramp
   ;; リモート側で構築された PATH を優先し、TRAMP の既定 PATH は補完に使う。
   (add-to-list 'tramp-remote-path 'tramp-own-remote-path)
 
-  (let ((process-environment (copy-sequence tramp-remote-process-environment)))
-    (setenv "ENV" "$HOME/.config/zsh/env.sh")
-    (setq tramp-remote-process-environment process-environment))
-
   (connection-local-set-profile-variables
-   'tramp-login-interactive-zsh
-   '((shell-file-name . "/bin/zsh")
-     (shell-command-switch . "-lic")
-     (tramp-direct-async-process . t)))
+   'tramp-remote-async
+   '((tramp-direct-async-process . t)))
   (connection-local-set-profiles
    '(:application tramp :protocol "ssh")
-   'tramp-login-interactive-zsh))
+   'tramp-remote-async))
+
+(require 'kei-tramp-shell)
 #+end_src
 
 **** TRAMP-RPC

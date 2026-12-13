@@ -14,7 +14,7 @@
 `nix run .#update` は構成名を引数に取ります (省略時は `my-config`)。
 
 ```sh
-nix run .#update              # my-config (kei)
+vnix run .#update              # my-config (kei)
 nix run .#update work-config  # work-config (kei.moriyama)
 ```
 
