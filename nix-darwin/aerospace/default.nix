@@ -217,12 +217,6 @@
           run = ["layout floating"];
         }
         {
-          "if".app-id = "notion.id";
-          run = [
-            "move-node-to-workspace n"
-          ];
-        }
-        {
           "if".app-id = "com.openai.codex";
           run = ["move-node-to-workspace g"];
         }
