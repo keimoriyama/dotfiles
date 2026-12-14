@@ -9,7 +9,8 @@
     [
       (pkgs.callPackage ./suiko {inherit (inputs) suiko;})
     ]
-    # LIMITATION: 上流 flake は Linux でもビルドできるが、GUI アプリなので macOS にだけ入れる。
-    ++ lib.optional pkgs.stdenv.hostPlatform.isDarwin
-    inputs.arto.packages.${pkgs.stdenv.hostPlatform.system}.default;
+    ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
+      inputs.arto.packages.${pkgs.stdenv.hostPlatform.system}.default
+      inputs.mole.packages.${pkgs.stdenv.hostPlatform.system}.mole
+    ];
 }

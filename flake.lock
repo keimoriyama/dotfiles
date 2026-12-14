@@ -399,6 +399,27 @@
         "type": "github"
       }
     },
+    "mole": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797221518,
+        "narHash": "sha256-QZpNkCd0hyDpix3PO5RycEzkKADiA0bDUDOopDcnF1Q=",
+        "owner": "tw93",
+        "repo": "mole",
+        "rev": "1b414c50d2c53f709b14ea30e630a7761f760957",
+        "type": "github"
+      },
+      "original": {
+        "owner": "tw93",
+        "ref": "main",
+        "repo": "mole",
+        "type": "github"
+      }
+    },
     "nix-darwin": {
       "inputs": {
         "nixpkgs": [
@@ -576,6 +597,7 @@
         "guard-and-guide": "guard-and-guide",
         "home-manager": "home-manager",
         "llm-agents": "llm-agents",
+        "mole": "mole",
         "nix-darwin": "nix-darwin",
         "nixos-wsl": "nixos-wsl",
         "nixpkgs": "nixpkgs_2",
