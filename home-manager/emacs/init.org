@@ -2273,6 +2273,9 @@ libghostty-vt を使う端末エミュレータ。~M-x ghostel~ で起動する�
 ネイティブモジュールは Nix store のパッケージには書き込まず、
 ~/.emacs.d/ghostel/ に保存する。初回起動時は案内に従ってモジュールを導入する。
 ~C-t~ は他のウィンドウへ移動するため、端末入力モードでも Emacs 側へ渡す。
+~C-c [~ は tmux と同じ感覚でコピーモードに入り、もう一度押すか ~q~ で抜ける。
+~q~ は ~C-u~ 付きで入って即時終了が無効なときも効くよう、明示的に割り当てる。
+コピーモード中は出力を止め、通常のバッファと同じく移動・選択・ ~M-w~ でコピーできる。
 #+begin_src emacs-lisp
 (setq ghostel-module-directory
       (expand-file-name "ghostel/" user-emacs-directory))
@@ -2280,7 +2283,9 @@ libghostty-vt を使う端末エミュレータ。~M-x ghostel~ で起動する�
 (with-eval-after-load 'ghostel
   (add-to-list 'ghostel-keymap-exceptions "C-t")
   (ghostel--rebuild-semi-char-keymap)
-  (keymap-set ghostel-char-mode-map "C-t" nil))
+  (keymap-set ghostel-char-mode-map "C-t" nil)
+  (keymap-set ghostel-mode-map "C-c [" #'ghostel-copy-mode)
+  (keymap-set ghostel-readonly-mode-map "q" #'ghostel-readonly-exit))
 #+end_src
 
 ** arto

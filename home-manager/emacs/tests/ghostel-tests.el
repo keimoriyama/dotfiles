@@ -25,5 +25,18 @@
       (use-local-map map)
       (should (eq (key-binding (kbd "C-t")) #'other-window)))))
 
+(ert-deftest ghostel-c-c-bracket-toggles-copy-mode ()
+  "C-c [ enters copy mode from semi-char mode and leaves it from copy mode."
+  (dolist (map (list ghostel-semi-char-mode-map ghostel-readonly-mode-map))
+    (with-temp-buffer
+      (use-local-map map)
+      (should (eq (key-binding (kbd "C-c [")) #'ghostel-copy-mode)))))
+
+(ert-deftest ghostel-q-exits-copy-mode-without-fast-exit ()
+  "q leaves copy mode even when fast exit is turned off."
+  (with-temp-buffer
+    (use-local-map ghostel-readonly-mode-map)
+    (should (eq (key-binding (kbd "q")) #'ghostel-readonly-exit))))
+
 (provide 'ghostel-tests)
 ;;; ghostel-tests.el ends here
