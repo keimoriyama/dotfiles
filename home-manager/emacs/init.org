@@ -304,9 +304,9 @@ final segment does not show the tail of a longer previous one."
         (forward-line 1)))))
 
 (defun my/ansi-colorize-out-file ()
-  "Render ANSI colors and carriage returns without changing .out files."
+  "Render ANSI colors and carriage returns without changing .out and .err files."
   (when (and buffer-file-name
-             (string-suffix-p ".out" buffer-file-name))
+             (member (file-name-extension buffer-file-name) '("out" "err")))
     (require 'ansi-color)
     (let ((inhibit-read-only t)
           (table (copy-sequence (or buffer-display-table (make-display-table)))))
