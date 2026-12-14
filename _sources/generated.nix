@@ -16,15 +16,15 @@
   };
   emacs-agent-shell-attention = {
     pname = "emacs-agent-shell-attention";
-    version = "cc099725c41f144975d37abf108a9c879c716171";
+    version = "87b7c74061cbc8edc86499c983db3eb05347d947";
     src = fetchFromGitHub {
       owner = "ultronozm";
       repo = "agent-shell-attention.el";
-      rev = "cc099725c41f144975d37abf108a9c879c716171";
+      rev = "87b7c74061cbc8edc86499c983db3eb05347d947";
       fetchSubmodules = false;
-      sha256 = "sha256-gFLH3bgDlUBAGysMfTmc97LlldutRg8SkgBgPQI6ImE=";
+      sha256 = "sha256-vUTneF2d1U8/xfx4K9So81mtWDobFrP7uFcdS7qO3KI=";
     };
-    date = "2026-11-12";
+    date = "2026-11-14";
   };
   emacs-agent-shell-dashboard = {
     pname = "emacs-agent-shell-dashboard";
