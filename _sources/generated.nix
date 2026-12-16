@@ -98,18 +98,6 @@
     };
     date = "2024-04-29";
   };
-  emacs-parquet-explorer = {
-    pname = "emacs-parquet-explorer";
-    version = "b857ea42cad8a5fef88d46e70811313a053adc74";
-    src = fetchFromGitHub {
-      owner = "nohzafk";
-      repo = "emacs-parquet-explorer";
-      rev = "b857ea42cad8a5fef88d46e70811313a053adc74";
-      fetchSubmodules = true;
-      sha256 = "sha256-VWj/k5qke7RaWHDKcX1Ju+AP4KSfOWl08pryUdOE3Rw=";
-    };
-    date = "2026-10-10";
-  };
   emacs-typst-ts-mode = {
     pname = "emacs-typst-ts-mode";
     version = "aee8ff090cff6f39a70ac2c9035b1eb2b69924d7";

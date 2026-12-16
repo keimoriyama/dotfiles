@@ -64,10 +64,10 @@ emacsclient 用にサーバーを起動する。モードラインには桁番�
 (setq-default tab-width 4)
 (setq-default indent-tabs-mode nil)
 #+end_src
-** フォントはMenloを使用する
+** フォントは UDEV Gothic を使用する
 #+begin_src emacs-lisp
 (set-face-attribute 'default nil
-                    :family "udev-gothic"
+                    :family "UDEV Gothic"
                     :height 200)
 #+end_src
 ** 中間ファイルを生成しない(はず)
@@ -331,6 +331,9 @@ final segment does not show the tail of a longer previous one."
 ** ナビゲーション
 *** プロジェクト管理
 **** projectile
+~C-c p p~ で未接続のリモートプロジェクトを選んだときは、ファイル検索の前に
+TRAMP 接続を確立する。Projectile は未接続のままだとルート探索を省略する。
+
 #+begin_src emacs-lisp
 (with-delayed-execution
   (projectile-mode 1))
@@ -342,6 +345,15 @@ final segment does not show the tail of a longer previous one."
   ;; projectile-command-map には autoload がないので、読み込み後に割り当てる
   (keymap-global-set "C-c p" #'projectile-command-map)
   (setopt projectile-sort-order 'recently-active)
+  (defun my/projectile-switch-find-file ()
+    "Connect to the selected remote project before finding a file."
+    (when (and (file-remote-p default-directory)
+               (not (file-remote-p default-directory nil t))
+               (not (file-directory-p default-directory)))
+      (user-error "Project directory does not exist: %s" default-directory))
+    (projectile-find-file))
+  (setopt projectile-switch-project-action #'my/projectile-switch-find-file)
+
   (add-to-list 'projectile-project-root-files ".projectile")
   (add-to-list 'projectile-known-projects
                "~/ghq/github.com/keimoriyama/org-files/")
@@ -2271,16 +2283,12 @@ agent-shell-manager と重複していたので、そちらは外してこちら
 * その他ツール
 ** ghostel
 libghostty-vt を使う端末エミュレータ。~M-x ghostel~ で起動する。
-ネイティブモジュールは Nix store のパッケージには書き込まず、
-~/.emacs.d/ghostel/ に保存する。初回起動時は案内に従ってモジュールを導入する。
+ネイティブモジュールは Nix の Ghostel パッケージに同梱される。
 ~C-t~ は他のウィンドウへ移動するため、端末入力モードでも Emacs 側へ渡す。
 ~C-c [~ は tmux と同じ感覚でコピーモードに入り、もう一度押すか ~q~ で抜ける。
 ~q~ は ~C-u~ 付きで入って即時終了が無効なときも効くよう、明示的に割り当てる。
 コピーモード中は出力を止め、通常のバッファと同じく移動・選択・ ~M-w~ でコピーできる。
 #+begin_src emacs-lisp
-(setq ghostel-module-directory
-      (expand-file-name "ghostel/" user-emacs-directory))
-
 (with-eval-after-load 'ghostel
   (add-to-list 'ghostel-keymap-exceptions "C-t")
   (ghostel--rebuild-semi-char-keymap)
@@ -2294,15 +2302,9 @@ libghostty-vt を使う端末エミュレータ。~M-x ghostel~ で起動する�
 (setq arto-path (expand-file-name "~/Applications/Home Manager Apps/Arto.app/"))
 #+end_src
 
-** parquet explorer
-macOS ではローカルの Parquet ファイルを ~emacs-egui~ の Web バックエンドで表示する。
-#+begin_src emacs-lisp
-(when (fboundp 'emacs-parquet-explorer-open)
-  (keymap-global-set "C-c d p" #'emacs-parquet-explorer-open))
-#+end_src
-
-大規模な Parquet をページ単位で閲覧する場合は、DuckDB で必要な行だけを読む
-~parquet-view~ も使える (=C-c d v=)。
+** parquet-view
+~parquet-view~ は DuckDB で必要な行だけを読み、Parquet ファイルをページ単位で
+表示する (=C-c d v=)。
 DuckDB データベースファイル (=.duckdb=) には、SQL の結果を同じページ表示で
 閲覧できる ~parquet-view-open-db~ も使える (=C-c d d=)。
 SQLite データベースファイルは ~parquet-view-open-sqlite~ で

@@ -194,7 +194,7 @@
           run = ["move-node-to-workspace e"];
         }
         {
-          "if".app-id = "com.apple.Safari";
+          "if".app-id = "app.zen-browser.zen";
           run = [
             "move-node-to-workspace c"
           ];
@@ -217,8 +217,16 @@
           run = ["layout floating"];
         }
         {
+          "if".app-id = "notion.id";
+          run = ["move-node-to-workspace n"];
+        }
+        {
           "if".app-id = "com.openai.codex";
           run = ["move-node-to-workspace g"];
+        }
+        {
+          "if".app-id = "com.anthropic.claudefordesktop";
+          run = ["move-node-to-workspace a"];
         }
         {
           "if".app-id = "us.zoom.xos";

@@ -161,27 +161,6 @@
         },
         "version": "04676d57a1e602123a593836745a744d1b2028fb"
     },
-    "emacs-parquet-explorer": {
-        "cargoLock": null,
-        "date": "2026-10-10",
-        "extract": null,
-        "name": "emacs-parquet-explorer",
-        "passthru": null,
-        "pinned": false,
-        "src": {
-            "deepClone": false,
-            "fetchSubmodules": true,
-            "leaveDotGit": false,
-            "name": null,
-            "owner": "nohzafk",
-            "repo": "emacs-parquet-explorer",
-            "rev": "b857ea42cad8a5fef88d46e70811313a053adc74",
-            "sha256": "sha256-VWj/k5qke7RaWHDKcX1Ju+AP4KSfOWl08pryUdOE3Rw=",
-            "sparseCheckout": [],
-            "type": "github"
-        },
-        "version": "b857ea42cad8a5fef88d46e70811313a053adc74"
-    },
     "emacs-typst-ts-mode": {
         "cargoLock": null,
         "date": "2025-01-18",
