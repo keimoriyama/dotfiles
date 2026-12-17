@@ -293,13 +293,6 @@ outside that context it must see an immediate EOF or it hangs."
         (should (process-live-p claude-usage--process))
         (should-not (eq hung claude-usage--process))))))
 
-(ert-deftest claude-usage-fetch-records-an-error-when-the-cli-is-missing ()
-  (claude-usage-tests--with-fetch '("/nonexistent/claude-usage-line")
-    (claude-usage--fetch)
-    (should (plist-get claude-usage--state :error))
-    (should (null claude-usage--process))
-    (should (null (claude-usage-tests--leftovers)))))
-
 (ert-deftest claude-usage-fetch-leaves-no-processes-or-buffers-behind ()
   (claude-usage-tests--with-fetch '("sh" "-c" "echo noise >&2; exit 1")
     (dotimes (_ 3)

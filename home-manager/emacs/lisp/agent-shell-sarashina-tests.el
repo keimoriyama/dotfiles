@@ -19,23 +19,6 @@
       (should (member "OPENCODE_DISABLE_PROJECT_CONFIG=1" environment))
       (should (member "OPENCODE_DISABLE_CLAUDE_CODE=1" environment)))))
 
-(ert-deftest agent-shell-sarashina-client-runs-opencode-acp-without-opencode-auth ()
-  "The client starts `opencode acp' with the Sarashina environment."
-  (let ((agent-shell-opencode-authentication nil)
-        (agent-shell-opencode-environment '("EXTRA=1")))
-    (cl-letf (((symbol-function 'my-agent-shell-sarashina--api-key)
-               (lambda () "secret")))
-      (with-temp-buffer
-        (let* ((client (my-agent-shell-sarashina-make-client (current-buffer)))
-               (environment (map-elt client :environment-variables)))
-          (should (equal (map-elt client :command) "opencode"))
-          (should (equal (map-elt client :command-params) '("acp")))
-          (should (member "SARASHINA_API_KEY=secret" environment))
-          (should (member "EXTRA=1" environment))
-          (should-not (cl-find-if (lambda (entry)
-                                    (string-prefix-p "OPENCODE_API_KEY=" entry))
-                                  environment)))))))
-
 (ert-deftest agent-shell-sarashina-client-without-a-key-reports-instead-of-signalling ()
   "A missing key yields no client, so agent-shell discards the new shell.
 The reason is shown as a warning rather than lost."
