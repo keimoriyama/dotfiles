@@ -42,4 +42,11 @@ jq -e '
   and ((.hookSpecificOutput.additionalContext | contains("Error reading using-superpowers skill")) | not)
 ' <<<"$hook_output" >/dev/null
 
+if [[ $(nix eval --no-write-lock-file ".#${config}.programs.agent-skills.targets.agents.enable") != 'true' ]]; then
+  printf 'agent-skills agents target is not enabled\n' >&2
+  exit 1
+fi
+[[ $(eval_config 'programs.agent-skills.targets.agents.dest') == '$HOME/.agents/skills' ]]
+[[ $(eval_config 'programs.agent-skills.targetBundlePaths.agents') == $(eval_config 'programs.agent-skills.targetBundlePaths.claude') ]]
+
 printf 'Superpowers runtime checks passed\n'

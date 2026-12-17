@@ -29,6 +29,7 @@ in {
       "suiko"
       "superpowers"
     ];
+    targets.agents.enable = true;
     targets.claude.enable = true;
   };
 }
