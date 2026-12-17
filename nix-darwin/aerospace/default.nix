@@ -1,4 +1,4 @@
-{
+{isWork ? false, ...}: {
   services.aerospace = {
     enable = true;
     settings = {
@@ -194,7 +194,10 @@
           run = ["move-node-to-workspace e"];
         }
         {
-          "if".app-id = "app.zen-browser.zen";
+          "if".app-id =
+            if isWork
+            then "com.google.Chrome"
+            else "app.zen-browser.zen";
           run = [
             "move-node-to-workspace c"
           ];
