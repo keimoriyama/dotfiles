@@ -15,9 +15,9 @@
 - `rm -r` / `rm -f` と `~/.ssh` 等の読み取りは hook が止める。
   削除はファイル単位の `rm <file>` か `rmdir`、SSH ホストの解決は `ssh -G <host>` を使う。
 
-- org ノート (`~/ghq/github.com/keimoriyama/org-files/`) は `org-files` コマンドで任意のディレクトリから読む。
-  `org-files search <rg の引数>` で検索し、`org-files list [fd の引数]` で一覧し、`org-files cat <相対パス>` で内容を読む。
-  書き込みは標準入力から `org-files write <相対パス>` (上書き) と `org-files append <相対パス>` (追記) で行う。
+- 予定・タスク・締め切り・研究の進み具合・論文・過去のメモや決定に触れる依頼では、作業の前に org ノートを確認する。
+  org ノート (`~/ghq/github.com/keimoriyama/org-files/`) は `org-files` コマンドで任意のディレクトリから読み書きする。
+  `org-files todo` / `agenda` / `journal` / `node` / `search` を使い、詳細は org-notes スキルに従う。
 
 - 英語から日本語へ翻訳するときは、汎用モデルで訳さず `sarashina translate` を使う。
   原文は引数展開を避けて標準入力から渡す (`printf '%s' "$text" | sarashina translate`)。
