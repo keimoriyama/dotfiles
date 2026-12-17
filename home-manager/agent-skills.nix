@@ -1,5 +1,5 @@
 {inputs, ...}: let
-  inherit (inputs) emacs-skills suiko;
+  inherit (inputs) emacs-skills suiko superpowers;
 in {
   programs.agent-skills = {
     enable = true;
@@ -15,6 +15,10 @@ in {
       path = suiko;
       subdir = "skills";
     };
+    sources.superpowers = {
+      path = superpowers;
+      subdir = "skills";
+    };
     sources.personal = {
       path = ./agents/skills;
     };
@@ -23,6 +27,7 @@ in {
     skills.enableAll = [
       "personal"
       "suiko"
+      "superpowers"
     ];
     targets.claude.enable = true;
   };

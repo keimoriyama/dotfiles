@@ -44,6 +44,10 @@
       url = "github:nwiizo/suiko";
       flake = false;
     };
+    superpowers = {
+      url = "github:obra/superpowers";
+      flake = false;
+    };
     # Markdown ビューア。上流 flake でソースからビルドする。
     arto = {
       url = "github:arto-app/Arto";
