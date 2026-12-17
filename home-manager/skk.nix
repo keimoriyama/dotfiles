@@ -15,8 +15,8 @@ in {
   home.activation =
     {
       skkDictionary = lib.hm.dag.entryAfter ["linkGeneration"] ''
-        $DRY_RUN_CMD /bin/mkdir -p "$HOME/.skk-dict"
-        $DRY_RUN_CMD /usr/bin/install -m644 \
+        $DRY_RUN_CMD ${pkgs.coreutils}/bin/mkdir -p "$HOME/.skk-dict"
+        $DRY_RUN_CMD ${pkgs.coreutils}/bin/install -m644 \
           "${jisyoL}" \
           "$HOME/.skk-dict/SKK-JISYO.L"
       '';

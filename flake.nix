@@ -145,7 +145,7 @@
             config="''${1:-my-config}"
             echo "Updating nix-darwin and home-manager ($config)..."
             sudo env HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" \
-              nix run nix-darwin -- switch --flake ${self.outPath}#"$config"
+              nix run ${nix-darwin} -- switch --flake ${self.outPath}#"$config"
             echo "update complete"
           '');
         };
