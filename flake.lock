@@ -602,7 +602,8 @@
         "nixos-wsl": "nixos-wsl",
         "nixpkgs": "nixpkgs_2",
         "org-babel": "org-babel",
-        "suiko": "suiko"
+        "suiko": "suiko",
+        "superpowers": "superpowers"
       }
     },
     "rust-overlay": {
@@ -682,6 +683,22 @@
       "original": {
         "owner": "nwiizo",
         "repo": "suiko",
+        "type": "github"
+      }
+    },
+    "superpowers": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797033615,
+        "narHash": "sha256-uAzQlxQtuWLyT1XQqm/NOSzkT5TXpQgWLH+tUWMiXSM=",
+        "owner": "obra",
+        "repo": "superpowers",
+        "rev": "522986dabe61efd8bee711a6ffe30df679cf6195",
+        "type": "github"
+      },
+      "original": {
+        "owner": "obra",
+        "repo": "superpowers",
         "type": "github"
       }
     },

@@ -2,6 +2,15 @@
 
 set -euo pipefail
 
+if ! git show HEAD:flake.lock | jq -e '
+  .nodes.root.inputs.superpowers == "superpowers"
+  and (.nodes.superpowers.locked.rev | test("^[0-9a-f]{40}$"))
+  and ((.nodes.superpowers.original | has("ref")) | not)
+' >/dev/null; then
+  printf 'committed Superpowers lock is missing its revision or default-HEAD source\n' >&2
+  exit 1
+fi
+
 config='homeConfigurations.myHomeConfig.config'
 session_start_path='home.file.".local/share/superpowers/session-start"'
 session_start_command='$HOME/.local/share/superpowers/session-start'
