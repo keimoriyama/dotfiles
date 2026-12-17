@@ -24,7 +24,7 @@ TODO の状態は `TODO` `NEXT` `DOING` `WAIT` `PLANNING` が未完了、`DONE` 
 3. 概念や論文は `org-files node <語>` でタイトルと別名から探し、`org-files cat <相対パス>` で読む。
 4. 完了済みまで探すときは `--include-archive` を付ける (`list` / `search` では最初の引数に置く)。
 
-出力の `相対パス:行` は `org-files cat` にそのまま渡せる。
+出力の `相対パス:行` は、`:行` を除いた相対パスを `org-files cat` に渡して読む。
 
 ## 書く
 
