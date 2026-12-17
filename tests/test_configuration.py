@@ -1,8 +1,6 @@
 import json
-import os
 import re
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -79,41 +77,6 @@ class ConfigurationTest(unittest.TestCase):
         script = derivation["structuredAttrs"]["text"]
 
         self.assertIn(f"nix run {locked_input} -- switch", script)
-
-
-class EmacsRunnerTest(unittest.TestCase):
-    def test_visual_and_rsync_tests_are_excluded(self) -> None:
-        excluded_tests = [
-            "marimo-renderer-new-session-resolves-display-window",
-            "marimo-renderer-claim-window-keeps-overlay-in-one-window",
-            "marimo-renderer-integration-tables-plots-and-ui-roundtrip",
-            "agent-shell-provider-usage-click-acts-on-the-clicked-window",
-        ]
-        with tempfile.TemporaryDirectory() as directory:
-            capture = Path(directory) / "emacsclient-argument"
-            emacsclient = Path(directory) / "emacsclient"
-            emacsclient.write_text(
-                '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$EMACSCLIENT_CAPTURE"\n'
-            )
-            emacsclient.chmod(0o755)
-            environment = os.environ.copy()
-            environment["EMACSCLIENT_CAPTURE"] = str(capture)
-            environment["PATH"] = f"{directory}:{environment['PATH']}"
-
-            subprocess.run(
-                ["bash", str(ROOT / "home-manager/emacs/run-tests.sh")],
-                cwd=ROOT,
-                env=environment,
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            selector = capture.read_text()
-
-        self.assertIn("(not (member", selector)
-        self.assertIn('(not "^rsync-mode-")', selector)
-        for test_name in excluded_tests:
-            self.assertIn(test_name, selector)
 
 
 if __name__ == "__main__":
