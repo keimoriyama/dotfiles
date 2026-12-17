@@ -35,6 +35,17 @@
         ],
         "matcher": ""
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "$HOME/.local/share/superpowers/session-start",
+            "type": "command"
+          }
+        ],
+        "matcher": "startup|clear|compact"
+      }
     ]
   },
   "model": "opus[1m]",

@@ -22,6 +22,7 @@
     ./claude-code
     ./agents
     ./agent-skills.nix
+    ./superpowers.nix
     ./textlint
     ./org-files
   ];
