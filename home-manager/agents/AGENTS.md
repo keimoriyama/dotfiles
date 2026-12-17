@@ -25,6 +25,16 @@
 - 日本語の文章を推敲するときは `sarashina proofread` を使う。
   原文は標準入力から渡し、追加条件があれば `--instruction` で指定する。
 
+## スキル
+
+- 会話を始めたら、最初の応答の前に using-superpowers スキルを読み、その手順に従って使うスキルを決める。
+  superpowers はプラグインではなくスキルとして入れているため、セッション開始時に自動では読み込まれない。
+
+## Python
+
+- パッケージ管理と実行は uv を使う (`uv add` / `uv run`)。`pip` と `python` を直接呼ばない。
+- フォーマット、lint、import の整理は ruff を使う (`uv run ruff format` / `uv run ruff check --fix`)。
+
 ## コードコメント
 
 - ツール固有のマーカーをコードコメントに残さない (例: `ponytail:`)。
