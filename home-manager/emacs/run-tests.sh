@@ -23,7 +23,16 @@ emacsclient --eval "$(cat <<'ELISP'
                            files)))
     (dolist (file files)
       (load file nil t))
-    (let ((stats (ert-run-tests-batch (concat "^" (regexp-opt prefixes)))))
+    ;; 現在のウィンドウを使うテストと外部プロセスを使う rsync テストは
+    ;; 一括実行から除外し、必要時に個別実行する。
+    (let ((stats (ert-run-tests-batch
+                  `(and ,(concat "^" (regexp-opt prefixes))
+                        (not (member
+                              marimo-renderer-new-session-resolves-display-window
+                              marimo-renderer-claim-window-keeps-overlay-in-one-window
+                              marimo-renderer-integration-tables-plots-and-ui-roundtrip
+                              agent-shell-provider-usage-click-acts-on-the-clicked-window))
+                        (not "^rsync-mode-")))))
       (when (> (ert-stats-completed-unexpected stats) 0)
         (error "Emacs Lisp tests failed"))
       (ert-stats-total stats))))
