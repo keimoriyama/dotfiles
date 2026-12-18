@@ -69,6 +69,10 @@ emacsclient 用にサーバーを起動する。モードラインには桁番�
 (set-face-attribute 'default nil
                     :family "UDEV Gothic"
                     :height 200)
+;; org-mode は variable-pitch-mode を有効にするため、
+;; variable-pitch / fixed-pitch にも同じフォントを指定する。
+(set-face-attribute 'variable-pitch nil :family "UDEV Gothic")
+(set-face-attribute 'fixed-pitch nil :family "UDEV Gothic")
 #+end_src
 ** 中間ファイルを生成しない(はず)
 #+begin_src emacs-lisp
@@ -2093,10 +2097,12 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
 #+begin_src emacs-lisp
 (keymap-global-set "C-c C-a" #'agent-shell-new-shell)
 (autoload 'my-agent-shell-sarashina-start "agent-shell-sarashina" nil t)
+(autoload 'my-agent-shell-fix-region "agent-shell-fix-region" nil t)
 
 (with-eval-after-load 'agent-shell
   (require 'agent-shell-provider-usage)
   (require 'agent-shell-session-name)
+  (require 'agent-shell-subagent-indicator)
   (setopt agent-shell-anthropic-default-model-id "opus"
           agent-shell-openai-default-model-id "gpt-5.6-sol"
           agent-shell-context-sources '(region error line)
@@ -2104,6 +2110,9 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
           agent-shell-embed-file-size-limit 0
           agent-shell-show-usage-at-turn-end t
           agent-shell-show-context-usage-indicator 'detailed)
+
+  ;; 実行中のサブエージェント数を、ヘッダーとモードラインの busy 表示へ出す。
+  (setopt agent-shell-busy-indicator-frames #'my-agent-shell-subagent-busy-frames)
 
   ;; Codex のローカル rollout から時間枠制限を表示する。Claude の分は
   ;; claude-usage が担当する (ACP には使用率が流れてこない)。
@@ -2271,6 +2280,8 @@ agent-shell-manager と重複していたので、そちらは外してこちら
      ("n" agent-shell-new-shell "new")
      ("b" agent-shell-switch-buffer "switch")
      ("z" my-agent-shell-sarashina-start "sarashina chat"))
+    "Edit"
+    (("f" my-agent-shell-fix-region "fix region"))
     "Session"
     (("c" agent-shell-cycle-session-mode "cycle mode" :exit nil)
      ("k" agent-shell-interrupt "interrupt"))

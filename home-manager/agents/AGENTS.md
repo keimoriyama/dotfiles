@@ -12,9 +12,6 @@
 - Claude Code の利用状況や設定を点検するときは `cclens doctor` を起点にする。
   詳細は `cclens inventory` / `cclens usage` / `cclens failures` / `cclens stuck` で確認する。
 
-- `rm -r` / `rm -f` と `~/.ssh` 等の読み取りは hook が止める。
-  削除はファイル単位の `rm <file>` か `rmdir`、SSH ホストの解決は `ssh -G <host>` を使う。
-
 - 予定・タスク・締め切り・研究の進み具合・論文・過去のメモや決定に触れる依頼では、作業の前に org ノートを確認する。
   org ノート (`~/ghq/github.com/keimoriyama/org-files/`) は `org-files` コマンドで任意のディレクトリから読み書きする。
   `org-files todo` / `agenda` / `journal` / `node` / `search` を使い、詳細は org-notes スキルに従う。
