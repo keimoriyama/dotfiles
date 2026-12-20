@@ -1,4 +1,7 @@
-{isWork ? false, ...}: {
+{
+  isWork ? false,
+  ...
+}: {
   services.aerospace = {
     enable = true;
     settings = {
