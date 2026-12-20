@@ -14,19 +14,20 @@
     lib.mapAttrs' (name: _:
       lib.nameValuePair ".emacs.d/lisp/${name}" {source = sourceDir + "/${name}";})
     (lib.filterAttrs (name: type:
-      type == "regular" && lib.hasSuffix ".el" name && !lib.hasSuffix "-tests.el" name)
-    (builtins.readDir sourceDir))) [./lisp ./marimo ./org-notion-sync]);
+        type == "regular" && lib.hasSuffix ".el" name && !lib.hasSuffix "-tests.el" name)
+      (builtins.readDir sourceDir))) [./lisp ./marimo ./org-notion-sync]);
 
   emacsBase =
     if pkgs.stdenv.hostPlatform.isDarwin
     then
       pkgs.emacs.overrideAttrs (previousAttrs: {
-        patches = (previousAttrs.patches or [ ]) ++ [
-          ./patches/emacs-ns-xwidget-scroll.diff
-        ];
+        patches =
+          (previousAttrs.patches or [])
+          ++ [
+            ./patches/emacs-ns-xwidget-scroll.diff
+          ];
       })
-    else
-      pkgs.emacs;
+    else pkgs.emacs;
 
   emacsPkgs = pkgs.emacsWithPackagesFromUsePackage {
     package = emacsBase;
