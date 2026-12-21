@@ -212,7 +212,7 @@ emacsclient 用にサーバーを起動する。モードラインには桁番�
 **** exec-path-from-shell
 #+begin_src emacs-lisp
 (setopt exec-path-from-shell-variables '("PATH" "GOPATH" "JAVA_HOME" "SHELL" "TYPST_FONT_PATHS"
-                                         "SARASHINA_API_KEY"))
+                                         "SARASHINA_API_KEY" "WANDB_API_KEY"))
 (exec-path-from-shell-initialize)
 #+end_src
 

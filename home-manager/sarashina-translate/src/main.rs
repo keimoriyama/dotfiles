@@ -90,7 +90,7 @@ struct ProofreadArgs {
     instruction: Option<String>,
 
     /// Chat Completions model to use.
-    #[arg(long, default_value = "sarashina3-mini")]
+    #[arg(long, default_value = "sarashina3.2-mini-thinking")]
     model: String,
 
     /// Japanese text to proofread. Multiple words are joined with spaces.
@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn serializes_proofreading_chat_request() {
         let request = ChatRequest {
-            model: "sarashina3-mini",
+            model: "sarashina3.2-mini-thinking",
             messages: vec![
                 ChatMessage {
                     role: "system",
@@ -411,7 +411,7 @@ mod tests {
             temperature: 0.2,
         };
         let value = serde_json::to_value(request).unwrap();
-        assert_eq!(value["model"], "sarashina3-mini");
+        assert_eq!(value["model"], "sarashina3.2-mini-thinking");
         assert_eq!(value["messages"][0]["role"], "system");
         assert_eq!(value["messages"][1]["content"], "文章を推敲する。");
         assert_eq!(value["temperature"], 0.2);

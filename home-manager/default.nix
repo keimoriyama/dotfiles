@@ -14,7 +14,7 @@
     ./llm-agent-pkg.nix
     ./agent-tools.nix
     ./skk.nix
-    ./wezterm
+    # ./wezterm
     ./emacs
     ./zsh
     ./git
