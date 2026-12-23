@@ -1,8 +1,26 @@
 {
   "advisorModel": "fable",
   "effortLevel": "low",
+  "enabledPlugins": {
+    "natural-japanese@natural-japanese": true,
+    "superpowers@superpowers-dev": true
+  },
   "env": {
     "CLAUDE_CODE_CERT_STORE": "bundled,system"
+  },
+  "extraKnownMarketplaces": {
+    "natural-japanese": {
+      "source": {
+        "path": "~/.local/share/claude-marketplaces/natural-japanese",
+        "source": "directory"
+      }
+    },
+    "superpowers-dev": {
+      "source": {
+        "path": "~/.local/share/claude-marketplaces/superpowers",
+        "source": "directory"
+      }
+    }
   },
   "hooks": {
     "PostToolUse": [
@@ -34,17 +52,6 @@
           }
         ],
         "matcher": ""
-      }
-    ],
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "command": "$HOME/.local/share/superpowers/session-start",
-            "type": "command"
-          }
-        ],
-        "matcher": "startup|clear|compact"
       }
     ]
   },

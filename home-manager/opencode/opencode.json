@@ -5,7 +5,8 @@
       "*": "deny",
       "~/ghq/**": "allow",
       "~/.local/agent-review/**": "allow",
-      "~/.claude/skills/**": "allow"
+      "~/.claude/skills/**": "allow",
+      "~/.agents/skills/**": "allow"
     }
   },
   "mcp": {

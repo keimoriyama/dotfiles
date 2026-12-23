@@ -485,9 +485,25 @@ TRAMP のパスでは /ssh: などのメソッドを除き、host:/path の形�
     (kill-new path)
     (message "Copied: %s" path)))
 
+(defun my/embark-rename-file (file newname)
+  "FILE を NEWNAME に名前変更する。
+新しい名前の入力は FILE があるディレクトリから始める。"
+  (interactive
+   (let* ((file (expand-file-name (read-file-name "Rename file: ")))
+          (dir (file-name-directory (directory-file-name file))))
+     (list file
+           (read-file-name (format "Rename %s to: "
+                                   (file-name-nondirectory
+                                    (directory-file-name file)))
+                           dir))))
+  (rename-file file newname 1))
+
 (with-eval-after-load 'embark
   (require 'embark-consult)
-  (keymap-set embark-file-map "P" #'my/embark-copy-absolute-file-path))
+  (keymap-set embark-file-map "P" #'my/embark-copy-absolute-file-path)
+  (keymap-set embark-file-map "r" #'my/embark-rename-file)
+  (add-to-list 'embark-post-action-hooks
+               '(my/embark-rename-file embark--restart)))
 
 (defun embark-which-key-indicator ()
   "An embark indicator that displays keymaps using which-key.
@@ -2187,7 +2203,41 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
 
   (keymap-set agent-shell-mode-map "C-c C-f" #'agent-shell-insert-file)
   (keymap-set agent-shell-mode-map "C-c C-u" #'my-agent-shell-show-provider-usage)
-  (keymap-set agent-shell-mode-map "r" #'agent-shell-quote-region))
+  (keymap-set agent-shell-mode-map "r" #'agent-shell-quote-region)
+
+  (advice-add 'agent-shell-send-region-to :override
+              #'my-agent-shell-send-region-to))
+
+(defconst my-agent-shell-new-shell-candidate "+ 新しいエージェントを起動"
+  "`my-agent-shell-send-region-to' の候補で新規起動を表す文字列。")
+
+(defun my-agent-shell-send-region-to ()
+  "リージョンを選んだ agent-shell に送る。
+候補には既存のシェルに加えて新規起動を並べる。新規起動を選ぶと
+エージェントを選んで起動し、リージョンをそのプロンプトに入れる。"
+  (interactive)
+  (unless (use-region-p)
+    (user-error "No region selected"))
+  (let* ((buffers (agent-shell-buffers))
+         (choice (completing-read
+                  "Send region to shell: "
+                  (cons my-agent-shell-new-shell-candidate
+                        (mapcar #'buffer-name buffers))
+                  nil t nil nil
+                  (unless buffers my-agent-shell-new-shell-candidate))))
+    (if (equal choice my-agent-shell-new-shell-candidate)
+        (agent-shell--dwim :new-shell t)
+      (let* ((shell-buffer (get-buffer choice))
+             (text (agent-shell--get-region-context
+                    :deactivate t
+                    :agent-cwd (with-current-buffer shell-buffer
+                                 (agent-shell-cwd)))))
+        (if (agent-shell--can-insert-into-prompt-p :shell-buffer shell-buffer)
+            (agent-shell-insert :text text :shell-buffer shell-buffer)
+          (with-current-buffer shell-buffer
+            (agent-shell-prompt-queue
+             (agent-shell--prompt-queue-read
+              :initial (concat text "\n\n")))))))))
 #+end_src
 
 

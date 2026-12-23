@@ -11,8 +11,15 @@
 
   # LIMITATION: Bash ツールを OS で隔離するのは macOS だけ。Linux では bubblewrap と ripgrep が
   # 要るが未検証なので、external_directory の制限しか効かない。
+  # superpowers の skill は plugin が Nix store から直接登録するので、
+  # skill が参照する補助ファイルを読めるようにする。
+  # 属性名には store パスの文字列コンテキストを持たせられないので外す。
+  # store パスへの依存は superpowers.nix の plugin の symlink が保つ。
+  superpowersPath = builtins.unsafeDiscardStringContext "${inputs.superpowers}";
   opencodeConfig =
-    lib.importJSON ./opencode/opencode.json
+    lib.recursiveUpdate (lib.importJSON ./opencode/opencode.json) {
+      permission.external_directory."${superpowersPath}/**" = "allow";
+    }
     // lib.optionalAttrs isDarwin {
       plugin = ["file://${opencodeSandbox}/lib/node_modules/opencode-sandbox/dist/index.js"];
     };

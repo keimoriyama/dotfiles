@@ -10,6 +10,7 @@
   '';
 in {
   home.file = {
+    # Codex には plugin の仕組みがないので、SessionStart hook を自前で配線する。
     ".local/share/superpowers/session-start" = {
       text = sessionStart;
       executable = true;
