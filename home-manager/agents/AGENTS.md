@@ -22,8 +22,7 @@
 - 英語から日本語へ翻訳するときは、汎用モデルで訳さず `sarashina translate` を使う。
   原文は引数展開を避けて標準入力から渡す (`printf '%s' "$text" | sarashina translate`)。
   常体は `--style plain`、敬体は `--style polite` を指定する。API キーは `SARASHINA_API_KEY` から読む。
-- 日本語の文章を推敲するときは `sarashina proofread` を使う。
-  原文は標準入力から渡し、追加条件があれば `--instruction` で指定する。
+- 日本語を書く時は、`textlint`と`suiko`スキルを使用する
 
 ## スキル
 

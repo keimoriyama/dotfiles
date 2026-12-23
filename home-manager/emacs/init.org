@@ -85,6 +85,24 @@ emacsclient 用にサーバーを起動する。モードラインには桁番�
           'executable-make-buffer-file-executable-if-script-p)
 #+end_src
 
+** 大きいファイルは開かない
+10MB を超えるファイルは確認せずに開くのを拒否する。
+標準では =large-file-warning-threshold= を超えると確認を求めるだけなので、
+=abort-if-file-too-large= を置き換えてエラーにする。
+#+begin_src emacs-lisp
+(setq large-file-warning-threshold (* 10 1024 1024))
+(defun my/refuse-large-file (size _op-type filename &optional _offer-raw)
+  "Signal an error when SIZE exceeds `large-file-warning-threshold'.
+FILENAME is shown in the error message."
+  (when (and large-file-warning-threshold size
+             (> size large-file-warning-threshold))
+    (user-error "%s は %s あり、上限 %s を超えています"
+                (file-name-nondirectory filename)
+                (file-size-human-readable size)
+                (file-size-human-readable large-file-warning-threshold))))
+(advice-add 'abort-if-file-too-large :override #'my/refuse-large-file)
+#+end_src
+
 ** M-*をmacのcommandキーにマップする
 #+begin_src emacs-lisp
 (setq mac-command-modifier 'meta)
@@ -195,6 +213,13 @@ emacsclient 用にサーバーを起動する。モードラインには桁番�
 #+begin_src emacs-lisp
 (with-delayed-execution
   (which-key-mode 1))
+#+end_src
+**** disable-mouse
+マウスのクリック、ドラッグ、ホイールを無効にする。
+#+begin_src emacs-lisp
+(with-delayed-execution
+  (require 'disable-mouse)
+  (global-disable-mouse-mode 1))
 #+end_src
 
 
@@ -446,9 +471,17 @@ TRAMP 接続を確立する。Projectile は未接続のままだとルート探
                (window-parameters (mode-line-format . none))))
 
 (defun my/embark-copy-absolute-file-path (file)
-  "FILE の絶対パスを `kill-ring' に保存する。"
+  "FILE の絶対パスを `kill-ring' に保存する。
+TRAMP のパスでは /ssh: などのメソッドを除き、host:/path の形で保存する。
+ユーザー名の指定があれば user@host:/path とする。"
   (interactive "FFile: ")
-  (let ((path (expand-file-name file)))
+  (let* ((full (expand-file-name file))
+         (host (file-remote-p full 'host))
+         (user (file-remote-p full 'user))
+         (local (file-local-name full))
+         (path (if host
+                   (concat (if user (concat user "@") "") host ":" local)
+                 local)))
     (kill-new path)
     (message "Copied: %s" path)))
 
@@ -853,6 +886,25 @@ hydra の Toggle メニューから呼ぶ。autoload があるので設定は要
 (add-hook 'org-clock-out-hook
           (lambda ()
             (notify-osx "Clock Finished" "DONE!!!!")))
+#+end_src
+
+Emacs を終了するときに計測中の clock があれば、確認せずに clock out して保存する。
+終了時刻が CLOCK 行に残る。~kill-emacs-hook~ を使うので、
+~kill-emacs~ を直接呼んだ場合やデーモンを止めた場合にも動く。
+org-persist が同じ hook で後片付けをすると ~org-clock-out~ が失敗するので、
+depth を負にして先に実行する。
+#+begin_src emacs-lisp
+(defun my/org-clock-out-on-exit ()
+  "計測中の clock を止めて、そのファイルを保存する。"
+  (when-let* ((buf (and (fboundp 'org-clocking-buffer)
+                        (org-clocking-buffer))))
+    (with-current-buffer buf
+      (org-clock-out nil t)
+      (save-buffer))))
+
+(with-eval-after-load 'org-clock
+  (customize-set-variable 'org-clock-ask-before-exiting nil))
+(add-hook 'kill-emacs-hook #'my/org-clock-out-on-exit -90)
 #+end_src
 ** Org拡張機能
 *** キャプチャ・ノート機能

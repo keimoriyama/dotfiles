@@ -49,8 +49,8 @@ in {
           # root からの相対パスを受け取る
           cat "$root/$1"
           ;;
-        write | append)
-          # 標準入力を root からの相対パスへ書く (write は上書き、append は追記)。
+        append)
+          # 標準入力を root からの相対パスへ追記する。ファイルがなければ作る。
           # 絶対パスと .. を含むパスは root の外に出るので拒否する。
           path="''${1:-}"
           case "$path" in
@@ -60,17 +60,13 @@ in {
             ;;
           esac
           mkdir -p "$(dirname "$root/$path")"
-          if [ "$cmd" = write ]; then
-            cat >"$root/$path"
-          else
-            cat >>"$root/$path"
-          fi
+          cat >>"$root/$path"
           ;;
         todo | agenda | journal | journal-add | node)
           exec ${orgQuery} "$cmd" "$@"
           ;;
         *)
-          echo "usage: org-files {root|list|search|cat|write|append|todo|agenda|journal|journal-add|node} [args...]" >&2
+          echo "usage: org-files {root|list|search|cat|append|todo|agenda|journal|journal-add|node} [args...]" >&2
           exit 2
           ;;
         esac

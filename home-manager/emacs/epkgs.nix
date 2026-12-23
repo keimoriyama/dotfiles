@@ -18,6 +18,7 @@ in
     bufferlo
     puni
     which-key
+    disable-mouse
     exec-path-from-shell
     tramp-rpc
     ddskk
