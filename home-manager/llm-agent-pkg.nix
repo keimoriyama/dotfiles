@@ -26,8 +26,26 @@
       type = "stdio";
       command = "textlint";
       args = ["--mcp"];
+      # ToolSearch による遅延読み込みをせず、ツール定義を常にコンテキストへ載せる。
+      alwaysLoad = true;
     };
   });
+  # 業務用マシンの opencode.json は Nix で管理しないので、MCP サーバーだけを
+  # OPENCODE_CONFIG で重ねる。agent-shell の Sarashina チャットは自前の値で上書きする。
+  opencodeMcpConfig = pkgs.writeText "opencode-mcp.json" (builtins.toJSON {
+    inherit (opencodeConfig) mcp;
+  });
+  opencode = inputs.llm-agents.packages.${system}.opencode;
+  opencodeWithMcp = pkgs.symlinkJoin {
+    name = "opencode-with-mcp";
+    paths = [opencode];
+    nativeBuildInputs = [pkgs.makeWrapper];
+    postBuild = ''
+      wrapProgram $out/bin/opencode --set-default OPENCODE_CONFIG ${opencodeMcpConfig}
+    '';
+    inherit (opencode) meta;
+  };
+
   claude-code = pkgs.symlinkJoin {
     name = "claude-code-with-mcp";
     paths = [inputs.llm-agents.packages.${system}.claude-code];
@@ -41,7 +59,11 @@ in {
     [
       claude-code
       claude-agent-acp
-      opencode
+      (
+        if isWork
+        then opencodeWithMcp
+        else opencode
+      )
       pi
     ]
     # 業務用マシンでは codex 系を入れない。
