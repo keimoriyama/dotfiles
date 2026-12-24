@@ -1338,7 +1338,7 @@ SPEC is:
         org-agenda-use-time-grid t
         org-clock-clocked-in-display 'both
         org-agenda-start-with-log-mode t
-        org-agenda-files (list org-prj-dir)
+        org-agenda-files (list org-prj-dir org-journal-dir)
         org-agenda-archives-mode t)
   (plist-put org-format-latex-options :scale 1.2))
 (keymap-global-set "C-c a" #'org-agenda)
@@ -2150,6 +2150,7 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
 (with-eval-after-load 'agent-shell
   (require 'agent-shell-provider-usage)
   (require 'agent-shell-session-name)
+  (require 'agent-shell-subagent-indicator)
   (setopt agent-shell-anthropic-default-model-id "opus"
           agent-shell-openai-default-model-id "gpt-5.6-sol"
           agent-shell-context-sources '(region error line)
@@ -2157,6 +2158,9 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
           agent-shell-embed-file-size-limit 0
           agent-shell-show-usage-at-turn-end t
           agent-shell-show-context-usage-indicator 'detailed)
+
+  ;; 実行中のサブエージェント数を、ヘッダーとモードラインの busy 表示へ出す。
+  (setopt agent-shell-busy-indicator-frames #'my-agent-shell-subagent-busy-frames)
 
   ;; Codex のローカル rollout から時間枠制限を表示する。Claude の分は
   ;; claude-usage が担当する (ACP には使用率が流れてこない)。
