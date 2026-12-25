@@ -400,5 +400,159 @@
       (when (process-live-p process)
         (delete-process process)))))
 
+(ert-deftest my-agent-shell-subagent-idle-display-shows-running-cache ()
+  "An idle parent still shows its running subagent count."
+  (with-temp-buffer
+    (setq-local my-agent-shell-subagent--job-count 1)
+    (setq-local my-agent-shell-subagent--job-owner "ses_parent")
+    (let ((agent-shell-show-busy-indicator t))
+      (cl-letf (((symbol-function 'agent-shell--state)
+                 (lambda ()
+                   (my-agent-shell-subagent-test--state
+                    'opencode "ses_parent" nil))))
+        (should (equal " Subagents: 1"
+                       (my-agent-shell-subagent--busy-frame-around
+                        (lambda () nil))))))))
+
+(ert-deftest my-agent-shell-subagent-idle-display-preserves-standard-frame ()
+  "The native busy animation takes precedence over the idle count."
+  (with-temp-buffer
+    (setq-local my-agent-shell-subagent--job-count 1)
+    (setq-local my-agent-shell-subagent--job-owner " Parent")
+    (should (equal "native" (my-agent-shell-subagent--busy-frame-around
+                             (lambda () "native"))))))
+
+(ert-deftest my-agent-shell-subagent-idle-display-hides-zero-and-disabled-count ()
+  "No idle count appears for a valid zero or a disabled busy indicator."
+  (with-temp-buffer
+    (let ((agent-shell-show-busy-indicator t))
+      (setq-local my-agent-shell-subagent--job-count 0)
+      (setq-local my-agent-shell-subagent--job-owner "ses_parent")
+      (cl-letf (((symbol-function 'agent-shell--state)
+                 (lambda ()
+                   (my-agent-shell-subagent-test--state
+                    'opencode "ses_parent" nil))))
+        (should-not (my-agent-shell-subagent--busy-frame-around
+                     (lambda () nil)))
+        (setq-local my-agent-shell-subagent--job-count 1)
+        (let ((agent-shell-show-busy-indicator nil))
+          (should-not (my-agent-shell-subagent--busy-frame-around
+                       (lambda () nil))))))))
+
+(ert-deftest my-agent-shell-subagent-store-result-refreshes-idle-display ()
+  "A job response refreshes the display even without a parent heartbeat."
+  (with-temp-buffer
+    (let (redraw-count)
+      (cl-letf (((symbol-function 'agent-shell--state)
+                 (lambda ()
+                   (my-agent-shell-subagent-test--state
+                    'opencode "ses_parent" nil)))
+                ((symbol-function 'my-agent-shell-subagent--redraw)
+                 (lambda () (setq redraw-count (1+ (or redraw-count 0))))))
+        (my-agent-shell-subagent--store-job-result
+         "{\"data\":[]}" 0 "ses_parent")
+        (should (= 1 redraw-count))))))
+
+(ert-deftest my-agent-shell-subagent-monitor-tick-polls-ready-parent ()
+  "Continued monitoring polls and redraws while the parent is ready."
+  (with-temp-buffer
+    (let ((monitor-timer (run-at-time 3600 nil #'ignore))
+          requested-parent
+          redraw-count)
+      (setq-local my-agent-shell-subagent--monitor-timer monitor-timer)
+      (setq-local my-agent-shell-subagent--job-count 1)
+      (setq-local my-agent-shell-subagent--job-owner "ses_parent")
+      (setq-local my-agent-shell-subagent--watch-until 20.0)
+      (unwind-protect
+          (cl-letf (((symbol-function 'agent-shell--state)
+                     (lambda ()
+                       (my-agent-shell-subagent-test--state
+                        'opencode "ses_parent" nil)))
+                    ((symbol-function 'float-time) (lambda () 10.0))
+                    ((symbol-function 'my-agent-shell-subagent--start-job-request)
+                     (lambda (parent) (setq requested-parent parent)))
+                    ((symbol-function 'my-agent-shell-subagent--redraw)
+                     (lambda () (setq redraw-count (1+ (or redraw-count 0))))))
+            (my-agent-shell-subagent--monitor-tick)
+            (should (equal "ses_parent" requested-parent))
+            (should (= 1 redraw-count))
+            (should (timerp my-agent-shell-subagent--monitor-timer)))
+        (cancel-timer monitor-timer)))))
+
+(ert-deftest my-agent-shell-subagent-monitor-stops-after-finished-job ()
+  "A zero count stops the idle timer after its observation window."
+  (with-temp-buffer
+    (let ((monitor-timer (run-at-time 3600 nil #'ignore)))
+      (setq-local my-agent-shell-subagent--monitor-timer monitor-timer)
+      (setq-local my-agent-shell-subagent--job-count 0)
+      (setq-local my-agent-shell-subagent--job-owner "ses_parent")
+      (setq-local my-agent-shell-subagent--watch-until 1.0)
+      (unwind-protect
+          (cl-letf (((symbol-function 'agent-shell--state)
+                     (lambda ()
+                       (my-agent-shell-subagent-test--state
+                        'opencode "ses_parent" nil)))
+                    ((symbol-function 'float-time) (lambda () 10.0))
+                    ((symbol-function 'my-agent-shell-subagent--start-job-request)
+                     (lambda (_parent) nil))
+                    ((symbol-function 'my-agent-shell-subagent--redraw)
+                     (lambda () nil)))
+            (my-agent-shell-subagent--monitor-tick)
+            (should-not my-agent-shell-subagent--monitor-timer))
+        (cancel-timer monitor-timer)))))
+
+(ert-deftest my-agent-shell-subagent-monitor-mode-toggles-advice ()
+  "The global mode installs and removes the idle display integration."
+  (let ((my-agent-shell-subagent-monitor-mode nil))
+    (unwind-protect
+        (cl-letf (((symbol-function 'my-agent-shell-subagent--setup-buffer)
+                   (lambda (_buffer) nil)))
+          (my-agent-shell-subagent-monitor-mode 1)
+          (should (advice-member-p
+                   #'my-agent-shell-subagent--busy-frame-around
+                   'agent-shell--busy-indicator-frame))
+          (my-agent-shell-subagent-monitor-mode 0)
+          (should-not (advice-member-p
+                       #'my-agent-shell-subagent--busy-frame-around
+                       'agent-shell--busy-indicator-frame)))
+      (when my-agent-shell-subagent-monitor-mode
+        (my-agent-shell-subagent-monitor-mode 0)))))
+
+(ert-deftest my-agent-shell-subagent-tool-event-starts-monitor ()
+  "A subagent tool event starts polling even when its parent later becomes ready."
+  (with-temp-buffer
+    (let (started)
+      (cl-letf (((symbol-function 'my-agent-shell-subagent--ensure-monitor)
+                 (lambda () (setq started t))))
+        (my-agent-shell-subagent--tool-call-updated
+         '((:data . ((:tool-call . ((:title . "subagent")
+                                   (:status . "completed")))))))
+        (should started)))))
+
+(ert-deftest my-agent-shell-subagent-kill-buffer-stops-idle-monitor ()
+  "Closing a monitored shell releases its idle timer."
+  (let ((shell (generate-new-buffer " *subagent-monitor-cleanup*"))
+        timer)
+    (unwind-protect
+        (with-current-buffer shell
+          (cl-letf (((symbol-function 'agent-shell--state)
+                     (lambda ()
+                       (my-agent-shell-subagent-test--state
+                        'opencode "ses_parent" nil)))
+                    ((symbol-function 'agent-shell-subscribe-to)
+                     (lambda (&rest _args) 'subscription))
+                    ((symbol-function 'my-agent-shell-subagent--ensure-monitor)
+                     (lambda ()
+                       (setq-local my-agent-shell-subagent--monitor-timer
+                                   (run-at-time 3600 nil #'ignore))
+                       (setq timer my-agent-shell-subagent--monitor-timer))))
+            (my-agent-shell-subagent--setup-buffer shell)
+            (kill-buffer shell)
+            (should-not (memq timer timer-list))))
+      (when (buffer-live-p shell)
+        (kill-buffer shell))
+      (when (timerp timer)
+        (cancel-timer timer)))))
+
 (provide 'agent-shell-subagent-indicator-tests)
 ;;; agent-shell-subagent-indicator-tests.el ends here

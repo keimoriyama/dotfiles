@@ -2161,6 +2161,7 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
 
   ;; 実行中のサブエージェント数を、ヘッダーとモードラインの busy 表示へ出す。
   (setopt agent-shell-busy-indicator-frames #'my-agent-shell-subagent-busy-frames)
+  (my-agent-shell-subagent-monitor-mode 1)
 
   ;; Codex のローカル rollout から時間枠制限を表示する。Claude の分は
   ;; claude-usage が担当する (ACP には使用率が流れてこない)。

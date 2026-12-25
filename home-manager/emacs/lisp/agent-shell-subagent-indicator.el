@@ -122,7 +122,10 @@ PARENT-SESSION-ID identifies the session that made the request."
                     json-text parent-session-id))))
       (setq my-agent-shell-subagent--job-count count
             my-agent-shell-subagent--job-owner
-            (when count parent-session-id)))))
+            (when count parent-session-id))
+      (my-agent-shell-subagent--redraw)
+      (when (and my-agent-shell-subagent-monitor-mode count (> count 0))
+        (my-agent-shell-subagent--ensure-monitor)))))
 
 (defun my-agent-shell-subagent--job-process-sentinel (process _event)
   "Consume OpenCode job PROCESS output and release its resources."
@@ -241,6 +244,148 @@ PARENT-SESSION-ID identifies the session that made the request."
     (if (> count 0)
         (format "Subagents: %d" count)
       'wide)))
+
+(defvar-local my-agent-shell-subagent--monitor-timer nil
+  "Repeating timer that checks running subagents while the parent is idle.")
+
+(defvar-local my-agent-shell-subagent--watch-until nil
+  "Earliest time at which an empty job watch may stop.")
+
+(defvar-local my-agent-shell-subagent--subscribed-p nil
+  "Non-nil when subagent events are monitored in the current buffer.")
+
+(defun my-agent-shell-subagent--idle-busy-frame ()
+  "Return this buffer's subagent count while its parent is not busy."
+  (when agent-shell-show-busy-indicator
+    (when-let* ((state (ignore-errors (agent-shell--state)))
+                (parent-id (map-nested-elt state '(:session :id)))
+                ((eq (map-nested-elt state '(:agent-config :identifier)) 'opencode))
+                ((equal my-agent-shell-subagent--job-owner parent-id))
+                (count my-agent-shell-subagent--job-count)
+                ((numberp count))
+                ((> count 0)))
+      (format " Subagents: %d" count))))
+
+(defun my-agent-shell-subagent--busy-frame-around (original)
+  "Add an idle subagent count when ORIGINAL produces no busy frame."
+  (or (funcall original) (my-agent-shell-subagent--idle-busy-frame)))
+
+(defun my-agent-shell-subagent--redraw ()
+  "Refresh this shell's header and mode line after a job update."
+  (when (derived-mode-p 'agent-shell-mode)
+    (agent-shell--update-header-and-mode-line :cache-enabled nil)
+    (when-let* ((viewport
+                 (agent-shell-viewport--buffer
+                  :shell-buffer (current-buffer) :existing-only t)))
+      (with-current-buffer viewport
+        (agent-shell-viewport--update-header)))))
+
+(defun my-agent-shell-subagent--current-opencode-parent ()
+  "Return the current buffer's OpenCode parent session ID."
+  (when-let* ((state (ignore-errors (agent-shell--state)))
+              (parent-id (map-nested-elt state '(:session :id)))
+              ((eq (map-nested-elt state '(:agent-config :identifier)) 'opencode)))
+    parent-id))
+
+(defun my-agent-shell-subagent--stop-monitor ()
+  "Stop repeating job checks for the current buffer."
+  (when (timerp my-agent-shell-subagent--monitor-timer)
+    (cancel-timer my-agent-shell-subagent--monitor-timer))
+  (setq my-agent-shell-subagent--monitor-timer nil
+        my-agent-shell-subagent--watch-until nil))
+
+(defun my-agent-shell-subagent--ensure-monitor ()
+  "Start repeated job checks for the current buffer when needed."
+  (unless my-agent-shell-subagent--monitor-timer
+    (let ((buffer (current-buffer))
+          (now (float-time)))
+      (setq my-agent-shell-subagent--watch-until
+            (+ now my-agent-shell-subagent-request-timeout
+               my-agent-shell-subagent-poll-interval)
+            my-agent-shell-subagent--monitor-timer
+            (run-at-time
+             0 my-agent-shell-subagent-poll-interval
+             (lambda ()
+               (when (buffer-live-p buffer)
+                 (with-current-buffer buffer
+                   (my-agent-shell-subagent--monitor-tick)))))))))
+
+(defun my-agent-shell-subagent--monitor-tick ()
+  "Poll jobs and update the display, including while the parent is ready."
+  (if-let* ((parent-id (my-agent-shell-subagent--current-opencode-parent)))
+      (progn
+        (my-agent-shell-subagent--start-job-request parent-id)
+        (my-agent-shell-subagent--redraw)
+        (let ((now (float-time)))
+          (unless (or (and my-agent-shell-subagent--job-process
+                           (process-live-p my-agent-shell-subagent--job-process))
+                      (and my-agent-shell-subagent--watch-until
+                           (> my-agent-shell-subagent--watch-until now))
+                      (and (equal my-agent-shell-subagent--job-owner parent-id)
+                           (numberp my-agent-shell-subagent--job-count)
+                           (> my-agent-shell-subagent--job-count 0)))
+            (my-agent-shell-subagent--stop-monitor))))
+    (my-agent-shell-subagent--stop-monitor)))
+
+(defun my-agent-shell-subagent--tool-call-updated (event)
+  "Watch jobs after a subagent tool call in EVENT starts or completes."
+  (when (my-agent-shell-subagent--tool-call-p
+         (map-nested-elt event '(:data :tool-call)))
+    (my-agent-shell-subagent--ensure-monitor)))
+
+(defun my-agent-shell-subagent--setup-buffer (buffer)
+  "Install subagent monitoring in ready agent-shell BUFFER."
+  (with-current-buffer buffer
+    (when (my-agent-shell-subagent--current-opencode-parent)
+      (unless my-agent-shell-subagent--subscribed-p
+        (agent-shell-subscribe-to
+         :shell-buffer buffer
+         :event 'tool-call-update
+         :on-event #'my-agent-shell-subagent--tool-call-updated)
+        (setq-local my-agent-shell-subagent--subscribed-p t))
+      (unless (memq #'my-agent-shell-subagent--teardown-buffer kill-buffer-hook)
+        (add-hook 'kill-buffer-hook
+                  #'my-agent-shell-subagent--teardown-buffer nil t))
+      (my-agent-shell-subagent--ensure-monitor))))
+
+(defun my-agent-shell-subagent--setup-header (&rest _)
+  "Set up monitoring before agent-shell draws its first header."
+  (my-agent-shell-subagent--setup-buffer (current-buffer)))
+
+(defun my-agent-shell-subagent--teardown-buffer ()
+  "Release this buffer's monitoring resources."
+  (my-agent-shell-subagent--stop-monitor)
+  (my-agent-shell-subagent--cancel-request)
+  (remove-hook 'kill-buffer-hook
+               #'my-agent-shell-subagent--teardown-buffer t))
+
+(defun my-agent-shell-subagent--stop-all-monitors ()
+  "Stop idle monitoring without disturbing in-flight API responses."
+  (dolist (buffer (buffer-list))
+    (with-current-buffer buffer
+      (when (timerp my-agent-shell-subagent--monitor-timer)
+        (my-agent-shell-subagent--stop-monitor)))))
+
+(define-minor-mode my-agent-shell-subagent-monitor-mode
+  "Show running OpenCode subagents even while the parent shell is ready."
+  :global t
+  :init-value nil
+  :group 'agent-shell
+  (if my-agent-shell-subagent-monitor-mode
+      (progn
+        (advice-add 'agent-shell--busy-indicator-frame :around
+                    #'my-agent-shell-subagent--busy-frame-around)
+        (advice-add 'agent-shell--update-header-and-mode-line :before
+                    #'my-agent-shell-subagent--setup-header)
+        (dolist (buffer (buffer-list))
+          (when (with-current-buffer buffer
+                  (derived-mode-p 'agent-shell-mode))
+            (my-agent-shell-subagent--setup-buffer buffer))))
+    (advice-remove 'agent-shell--busy-indicator-frame
+                   #'my-agent-shell-subagent--busy-frame-around)
+    (advice-remove 'agent-shell--update-header-and-mode-line
+                   #'my-agent-shell-subagent--setup-header)
+    (my-agent-shell-subagent--stop-all-monitors)))
 
 (provide 'agent-shell-subagent-indicator)
 ;;; agent-shell-subagent-indicator.el ends here
