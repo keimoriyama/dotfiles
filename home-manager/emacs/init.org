@@ -299,6 +299,11 @@ JSON-RPC でリモートファイルを扱う TRAMP バックエンド。=/rpc:u
   (define-key puni-mode-map (kbd "M-z")  #'puni-squeeze))
 #+end_src
 
+**** expand-region
+#+begin_src emacs-lisp
+(keymap-global-set "C-=" #'er/expand-region)
+#+end_src
+
 *** 自動保存・リバート
 **** autorevert
 #+begin_src emacs-lisp
@@ -902,6 +907,12 @@ hydra の Toggle メニューから呼ぶ。autoload があるので設定は要
 (add-hook 'org-clock-out-hook
           (lambda ()
             (notify-osx "Clock Finished" "DONE!!!!")))
+
+(with-eval-after-load 'org-clock
+  (setq-default header-line-format
+                '(:eval
+                  (when (org-clocking-p)
+                    (org-clock-get-clock-string)))))
 #+end_src
 
 Emacs を終了するときに計測中の clock があれば、確認せずに clock out して保存する。
@@ -1354,7 +1365,7 @@ SPEC is:
         org-agenda-use-time-grid t
         org-clock-clocked-in-display 'both
         org-agenda-start-with-log-mode t
-        org-agenda-files (list org-prj-dir)
+        org-agenda-files (list org-prj-dir org-journal-dir)
         org-agenda-archives-mode t)
   (plist-put org-format-latex-options :scale 1.2))
 (keymap-global-set "C-c a" #'org-agenda)
@@ -1539,7 +1550,7 @@ org-mycal-export
   (define-key eglot-mode-map (kbd "C-c l d") #'xref-find-definitions)
   (define-key eglot-mode-map (kbd "C-c l i") #'eglot-find-implementation)
   (define-key eglot-mode-map (kbd "C-c l b") #'xref-go-back)
-  (define-key eglot-mode-map (kbd "C-c l .") #'eglot-x-find-refs)
+  (define-key eglot-mode-map (kbd "C-c l .") #'xref-find-references)
   (define-key eglot-mode-map (kbd "C-c l m") #'eglot-x-expand-macro)
   (define-key eglot-mode-map (kbd "C-c l o") #'eglot-x-open-external-documentation)
   (define-key eglot-mode-map (kbd "C-c l x") #'eglot-x-ask-runnables)
@@ -2161,9 +2172,12 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
 #+begin_src emacs-lisp
 (keymap-global-set "C-c C-a" #'agent-shell-new-shell)
 (autoload 'my-agent-shell-sarashina-start "agent-shell-sarashina" nil t)
+(autoload 'my-agent-shell-fix-region "agent-shell-fix-region" nil t)
 
 (with-eval-after-load 'agent-shell
   (require 'agent-shell-provider-usage)
+  (require 'agent-shell-session-name)
+  (require 'agent-shell-subagent-indicator)
   (setopt agent-shell-anthropic-default-model-id "opus"
           agent-shell-openai-default-model-id "gpt-5.6-sol"
           agent-shell-context-sources '(region error line)
@@ -2171,6 +2185,10 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
           agent-shell-embed-file-size-limit 0
           agent-shell-show-usage-at-turn-end t
           agent-shell-show-context-usage-indicator 'detailed)
+
+  ;; 実行中のサブエージェント数を、ヘッダーとモードラインの busy 表示へ出す。
+  (setopt agent-shell-busy-indicator-frames #'my-agent-shell-subagent-busy-frames)
+  (my-agent-shell-subagent-monitor-mode 1)
 
   ;; Codex のローカル rollout から時間枠制限を表示する。Claude の分は
   ;; claude-usage が担当する (ACP には使用率が流れてこない)。
@@ -2311,7 +2329,49 @@ osascript の通知は ID を返さず、後から消すこともできない."
           agent-shell-notifications-send-function
           #'agent-shell-notifications-send-osascript
           agent-shell-notifications-close-function
-          #'agent-shell-notifications-close-osascript))
+          #'agent-shell-notifications-close-osascript)
+
+  (defun my/agent-shell-notifications--on-elicitation-request (event)
+    "質問 EVENT を既存の許可通知と同じ経路で送信する."
+    (let ((message
+           (or (map-nested-elt event '(:data :message))
+               (map-nested-elt
+                (agent-shell--state)
+                (list :tool-calls
+                      (map-nested-elt event '(:data :tool-call-id))
+                      :title))
+               "Input required")))
+      (agent-shell-notifications--on-permission-request
+       (list (cons :event 'permission-request)
+             (cons :data
+                   (cons (cons :tool-call
+                               `((:kind . "question") (:title . ,message)))
+                         (map-elt event :data)))))))
+
+  (defun my/agent-shell-notifications--subscribe-elicitation
+      (&optional shell-buffer)
+    "SHELL-BUFFER の質問要求と回答を既存の通知購読へ追加する."
+    (let ((buffer (or shell-buffer (current-buffer))))
+      (condition-case err
+          (progn
+            (push (agent-shell-subscribe-to
+                   :shell-buffer buffer
+                   :event 'elicitation-request
+                   :on-event
+                   #'my/agent-shell-notifications--on-elicitation-request)
+                  (map-elt agent-shell-notifications--subscriptions buffer))
+            (push (agent-shell-subscribe-to
+                   :shell-buffer buffer
+                   :event 'elicitation-response
+                   :on-event
+                   #'agent-shell-notifications--on-permission-response)
+                  (map-elt agent-shell-notifications--subscriptions buffer)))
+        (error
+         (agent-shell-notifications-unsubscribe buffer)
+         (signal (car err) (cdr err))))))
+
+  (advice-add 'agent-shell-notifications-subscribe :after
+              #'my/agent-shell-notifications--subscribe-elicitation))
 
 (add-hook 'agent-shell-mode-hook #'agent-shell-notifications-mode)
 #+end_src
@@ -2361,6 +2421,8 @@ acp.el の file handler に任せ、リモートのトランスクリプトは�
      ("b" agent-shell-switch-buffer "switch")
      ("l" agent-shell-list-buffers "list")
      ("z" my-agent-shell-sarashina-start "sarashina chat"))
+    "Edit"
+    (("f" my-agent-shell-fix-region "fix region"))
     "Session"
     (("c" agent-shell-cycle-session-mode "cycle mode" :exit nil)
      ("k" agent-shell-interrupt "interrupt"))

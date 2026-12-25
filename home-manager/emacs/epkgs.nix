@@ -17,6 +17,7 @@ in
     undo-tree
     bufferlo
     puni
+    expand-region
     which-key
     disable-mouse
     exec-path-from-shell

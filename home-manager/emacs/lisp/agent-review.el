@@ -56,6 +56,11 @@
   "Files larger than this many characters are shown without fontification."
   :type 'integer)
 
+(defcustom agent-review-side-by-side-body-width 20
+  "Minimum width of the old-code text column in side-by-side diffs.
+The column expands to fit the longest old line so no source text is truncated."
+  :type 'integer)
+
 (defcustom agent-review-hidden-file-regexps nil
   "Regexps matching project-relative file names hidden initially.
 The selection made with `agent-review-select-files' overrides these patterns
@@ -257,6 +262,37 @@ FILE, when non-nil, names every file instead of the diff headers."
         (setq cur (or file (agent-review--diff-path (substring line 4)) old-name))
         (push (list :kind 'file :file cur) entries))))
     (nreverse entries)))
+
+(defun agent-review--side-by-side-rows (entries)
+  "Pair the line entries in ENTRIES into old and new display rows.
+File and hunk entries pass through unchanged.  Context entries appear on
+both sides; same-index deletions and additions in each change group share
+a row, with nil on the empty side of an unmatched entry."
+  (let ((remaining entries) rows)
+    (while remaining
+      (let* ((entry (pop remaining))
+             (kind (plist-get entry :kind)))
+        (pcase kind
+          ('ctx
+           (push (list :kind 'row :old entry :new entry) rows))
+          ((or 'del 'add)
+           (let ((group (list entry)) deletions additions)
+             (while (and remaining
+                         (memq (plist-get (car remaining) :kind) '(del add)))
+               (push (pop remaining) group))
+             (dolist (line (nreverse group))
+               (if (eq (plist-get line :kind) 'del)
+                   (push line deletions)
+                 (push line additions)))
+             (setq deletions (nreverse deletions)
+                   additions (nreverse additions))
+             (while (or deletions additions)
+               (push (list :kind 'row
+                           :old (pop deletions)
+                           :new (pop additions))
+                     rows))))
+          (_ (push entry rows)))))
+    (nreverse rows)))
 
 (defun agent-review--reanchor (comment lines)
   "Return COMMENT moved to where its anchor text now sits in LINES.
@@ -916,6 +952,51 @@ the faces whether or not font-lock is on in the review buffer."
                         (list :file file :side side :line line :text (plist-get e :text))
                         'agent-review-hunk hunk))))
 
+(defconst agent-review--side-by-side-gutter-width 9)
+
+(defun agent-review--side-by-side-cell (s e side hunk)
+  "Return the old or new cell of row E in session S.
+SIDE is `old' or `new', and HUNK identifies the enclosing diff hunk."
+  (when e
+    (let* ((old-side (eq side 'old))
+           (kind (plist-get e :kind))
+           (file (plist-get e :file))
+           (line (plist-get e (if old-side :old :new)))
+           (sign (pcase kind
+                   ('add (if old-side " " "+"))
+                   ('del (if old-side "-" " "))
+                   (_ " ")))
+           (gutter (format "%5s %s│ " (or line "") sign))
+           (body (or (and (not old-side)
+                          (not (agent-review--session-revision s))
+                          (not (eq kind 'del))
+                          (agent-review--fontified-line s file line))
+                     (plist-get e :text)))
+           (body (pcase kind
+                   ('add (if old-side body (agent-review--add-face body 'agent-review-added)))
+                   ('del (if old-side (agent-review--add-face body 'agent-review-removed) body))
+                   (_ body))))
+      (propertize (concat (agent-review--face gutter 'agent-review-line-number) body)
+                  'agent-review-line
+                  (list :file file :side (if old-side "old" "new")
+                        :line line :text (plist-get e :text))
+                  'agent-review-hunk hunk))))
+
+(defun agent-review--insert-side-by-side-row (s row hunk body-width)
+  "Insert ROW of session S with old and new code aligned at BODY-WIDTH."
+  (let* ((old-cell (agent-review--side-by-side-cell s (plist-get row :old) 'old hunk))
+         (new-cell (agent-review--side-by-side-cell s (plist-get row :new) 'new hunk))
+         (target-width (+ agent-review--side-by-side-gutter-width body-width)))
+    (when old-cell (insert old-cell))
+    (let ((padding (max 0 (- target-width (current-column)))))
+      (insert (make-string padding ?\s) " ║ "))
+    (when new-cell (insert new-cell))
+    (let ((newline (propertize "\n" 'agent-review-line
+                               (get-text-property 0 'agent-review-line (or new-cell old-cell))
+                               'agent-review-hunk
+                               (get-text-property 0 'agent-review-hunk (or new-cell old-cell)))))
+      (insert newline))))
+
 (defun agent-review--hunk-heading (e)
   "Return the heading for hunk entry E with its project-relative file name."
   (concat (plist-get e :text)
@@ -957,6 +1038,15 @@ the faces whether or not font-lock is on in the review buffer."
          (index (make-hash-table :test #'equal))
          (placed (make-hash-table :test #'equal))
          (diff-p (or (eq (agent-review-session-mode s) 'git) agent-review--round-diff))
+         (entries (agent-review--visible-entries (agent-review--cached-entries s)))
+         (rendered-entries (if diff-p (agent-review--side-by-side-rows entries) entries))
+         (body-width
+          (and diff-p
+               (cl-loop for entry in entries
+                        when (memq (plist-get entry :kind) '(ctx del))
+                        maximize (string-width (or (plist-get entry :text) "")) into widest
+                        finally return (max agent-review-side-by-side-body-width
+                                            (or widest 0)))))
          (agent-review--fontify-render-cache (make-hash-table :test #'equal)))
     (dolist (c (reverse comments))
       (when (plist-get c :file)
@@ -977,8 +1067,9 @@ the faces whether or not font-lock is on in the review buffer."
       (when general
         (insert "\n" (agent-review--face "General comments\n" 'agent-review-file-header))
         (dolist (c general) (insert (agent-review--comment-block c)))))
+    (setq-local truncate-lines diff-p)
     (let (hunk)
-      (dolist (e (agent-review--visible-entries (agent-review--cached-entries s)))
+      (dolist (e rendered-entries)
         (pcase (plist-get e :kind)
           ('file
            (setq hunk nil)
@@ -996,6 +1087,17 @@ the faces whether or not font-lock is on in the review buffer."
                     (agent-review--face (concat (agent-review--hunk-heading e) "\n")
                                         'agent-review-hunk)
                     'agent-review-hunk e)))
+          ('row
+           (agent-review--insert-side-by-side-row s e hunk body-width)
+           (dolist (side '("old" "new"))
+             (when-let* ((entry (plist-get e (if (equal side "old") :old :new))))
+               (dolist (c (gethash (agent-review--loc-key
+                                    (plist-get entry :file) side
+                                    (plist-get entry (if (equal side "old") :old :new)))
+                                   index))
+                 (unless (gethash (plist-get c :id) placed)
+                   (puthash (plist-get c :id) t placed)
+                   (insert (agent-review--comment-block c)))))))
           (kind
            (agent-review--insert-line s e diff-p hunk)
            (dolist (c (gethash (agent-review--loc-key
