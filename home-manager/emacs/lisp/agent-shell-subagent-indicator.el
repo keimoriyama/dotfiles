@@ -19,6 +19,23 @@ Matching ignores case and uses only the beginning of the title."
   :type 'regexp
   :group 'agent-shell)
 
+(defcustom my-agent-shell-subagent-poll-interval 2
+  "Seconds between OpenCode subagent job requests."
+  :type 'number
+  :group 'agent-shell)
+
+(defvar-local my-agent-shell-subagent--job-count nil
+  "Latest valid OpenCode subagent count, or nil when unavailable.")
+
+(defvar-local my-agent-shell-subagent--last-job-request nil
+  "Time at which the current buffer last requested OpenCode jobs.")
+
+(defvar-local my-agent-shell-subagent--job-process nil
+  "Pending OpenCode job request for the current buffer.")
+
+(defvar-local my-agent-shell-subagent--job-output-buffer nil
+  "Temporary output buffer for the pending job request.")
+
 (defconst my-agent-shell-subagent--input-keys
   '(subagent subagent_type subagentType agent_type agentType)
   "Raw input keys that identify a tool call as a subagent.")
@@ -70,10 +87,110 @@ TOOL-CALLS when the API response cannot be decoded."
        json-text parent-session-id)
       (my-agent-shell-subagent-running-count tool-calls)))
 
+(defun my-agent-shell-subagent--poll-due-p (last-started process now)
+  "Return non-nil when a job request is due at NOW.
+LAST-STARTED is the previous start time and PROCESS is its request."
+  (and (not (and process (process-live-p process)))
+       (or (null last-started)
+           (>= (- now last-started) my-agent-shell-subagent-poll-interval))))
+
+(defun my-agent-shell-subagent--store-job-result
+    (json-text exit-status parent-session-id)
+  "Store a completed OpenCode response in the current buffer.
+JSON-TEXT is the response body, EXIT-STATUS its process status, and
+PARENT-SESSION-ID identifies the session that made the request."
+  (when (equal parent-session-id
+               (map-nested-elt (agent-shell--state) '(:session :id)))
+    (setq my-agent-shell-subagent--job-count
+          (when (= exit-status 0)
+            (my-agent-shell-subagent--job-count-from-json
+             json-text parent-session-id)))))
+
+(defun my-agent-shell-subagent--job-process-sentinel (process _event)
+  "Consume OpenCode job PROCESS output and release its resources."
+  (when (memq (process-status process) '(exit signal))
+    (let ((shell-buffer (process-get process 'my-agent-shell-subagent-shell))
+          (output-buffer (process-get process 'my-agent-shell-subagent-output))
+          (parent-session-id (process-get process 'my-agent-shell-subagent-parent)))
+      (unwind-protect
+          (let ((json-text (when (buffer-live-p output-buffer)
+                             (with-current-buffer output-buffer
+                               (buffer-string)))))
+            (when (buffer-live-p shell-buffer)
+              (with-current-buffer shell-buffer
+                (my-agent-shell-subagent--store-job-result
+                 json-text (process-exit-status process) parent-session-id)
+                (setq my-agent-shell-subagent--job-process nil
+                      my-agent-shell-subagent--job-output-buffer nil))))
+        (when (buffer-live-p output-buffer)
+          (kill-buffer output-buffer))))))
+
+(defun my-agent-shell-subagent--track-request (process output-buffer)
+  "Track PROCESS and OUTPUT-BUFFER in the current shell buffer."
+  (setq my-agent-shell-subagent--job-process process
+        my-agent-shell-subagent--job-output-buffer output-buffer)
+  (process-put process 'my-agent-shell-subagent-shell (current-buffer))
+  (process-put process 'my-agent-shell-subagent-output output-buffer)
+  (add-hook 'kill-buffer-hook
+            #'my-agent-shell-subagent--cancel-request nil t))
+
+(defun my-agent-shell-subagent--cancel-request ()
+  "Cancel the current buffer's job request and delete its output."
+  (let ((process my-agent-shell-subagent--job-process)
+        (output-buffer my-agent-shell-subagent--job-output-buffer))
+    (setq my-agent-shell-subagent--job-process nil
+          my-agent-shell-subagent--job-output-buffer nil)
+    (remove-hook 'kill-buffer-hook
+                 #'my-agent-shell-subagent--cancel-request t)
+    (when (processp process)
+      (set-process-sentinel process nil)
+      (when (process-live-p process)
+        (delete-process process)))
+    (when (buffer-live-p output-buffer)
+      (kill-buffer output-buffer))))
+
+(defun my-agent-shell-subagent--start-job-request (parent-session-id)
+  "Start an OpenCode job request for PARENT-SESSION-ID when due."
+  (let ((now (float-time)))
+    (when (and (not (file-remote-p default-directory))
+               (my-agent-shell-subagent--poll-due-p
+                my-agent-shell-subagent--last-job-request
+                my-agent-shell-subagent--job-process now))
+      (setq my-agent-shell-subagent--last-job-request now)
+      (when-let* ((opencode (executable-find "opencode")))
+        (let ((output-buffer
+               (generate-new-buffer " *agent-shell-subagent-jobs*")))
+          (condition-case nil
+              (let ((process
+                     (make-process
+                      :name (format "agent-shell-subagent-jobs-%s" (buffer-name))
+                      :buffer output-buffer
+                      :command (list opencode "api" "get" "/api/experimental/job")
+                      :connection-type 'pipe
+                      :noquery t
+                      :sentinel #'my-agent-shell-subagent--job-process-sentinel)))
+                (my-agent-shell-subagent--track-request process output-buffer)
+                (process-put process 'my-agent-shell-subagent-parent
+                             parent-session-id)
+                process)
+            (error
+             (when (buffer-live-p output-buffer)
+               (kill-buffer output-buffer))
+             nil)))))))
+
 (defun my-agent-shell-subagent-busy-frames ()
   "Return a subagent count for the busy indicator, or the standard wide frames."
-  (let ((count (my-agent-shell-subagent-running-count
-                (map-elt (agent-shell--state) :tool-calls))))
+  (let* ((state (agent-shell--state))
+         (tool-calls (map-elt state :tool-calls))
+         (opencode-p (eq (map-nested-elt state '(:agent-config :identifier))
+                         'opencode))
+         (parent-session-id (map-nested-elt state '(:session :id)))
+         (count (my-agent-shell-subagent-running-count tool-calls)))
+    (when (and opencode-p parent-session-id
+               (not (file-remote-p default-directory)))
+      (my-agent-shell-subagent--start-job-request parent-session-id)
+      (when my-agent-shell-subagent--job-count
+        (setq count my-agent-shell-subagent--job-count)))
     (if (> count 0)
         (format "Subagents: %d" count)
       'wide)))
