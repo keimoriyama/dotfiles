@@ -4,7 +4,7 @@
 ;;; init.el --- -*- lexical-binding: t -*-
 (add-to-list 'load-path (expand-file-name "lisp" user-emacs-directory))
 
-; システムに装飾キー渡さない
+; 修飾キーをシステムに渡さない
 (setq mac-pass-control-to-system nil)
 (setq mac-pass-command-to-system nil)
 (setq mac-pass-option-to-system nil)
@@ -27,11 +27,11 @@
     (funcall orig variables dir-name)))
 (advice-add 'hack-local-variables-filter :around #'my/trust-ghq-dir-locals)
 #+end_src
-** C-tでバッファを切り替える
+** C-t でウィンドウを切り替える
 #+begin_src emacs-lisp
 (define-key global-map (kbd "C-t") 'other-window)
 #+end_src
-** C-x C-cでEmacsを終了しない
+** C-x C-c で Emacs を終了しない
 #+begin_src emacs-lisp
 (global-set-key (kbd "C-x C-c") 'magit)
 ;; I never use C-x C-c
@@ -48,7 +48,7 @@ emacsclient 用にサーバーを起動する。モードラインには桁番�
 (display-time-mode t)
 #+end_src
 ** 日本語にする
-文字コードはutf-8
+文字コードは UTF-8 にする。
 #+begin_src emacs-lisp
 (set-language-environment "Japanese")
 (prefer-coding-system 'utf-8)
@@ -59,7 +59,7 @@ emacsclient 用にサーバーを起動する。モードラインには桁番�
 (set-keyboard-coding-system 'utf-8)
 (set-selection-coding-system 'utf-8)
 #+end_src
-** タブは4文字
+** タブ幅は 4 文字
 #+begin_src emacs-lisp
 (setq-default tab-width 4)
 (setq-default indent-tabs-mode nil)
@@ -103,19 +103,17 @@ FILENAME is shown in the error message."
 (advice-add 'abort-if-file-too-large :override #'my/refuse-large-file)
 #+end_src
 
-** M-*をmacのcommandキーにマップする
+** Mac の command キーを Meta にする
 #+begin_src emacs-lisp
 (setq mac-command-modifier 'meta)
 #+end_src
 
-** yes or noをy、nにする
+** yes / no の確認に y / n で答える
 #+begin_src emacs-lisp
-(add-hook 'emacs-startup-hook
-          (lambda ()
-            (fset 'yes-or-no-p 'y-or-n-p)))
+(setopt use-short-answers t)
 #+end_src
 
-** Native Comp周りの設定
+** ネイティブコンパイルの設定
 #+begin_src emacs-lisp
 (with-eval-after-load 'comp-run
   ;; config
@@ -142,8 +140,8 @@ FILENAME is shown in the error message."
     (setq-default sh-shell-name zsh)))
 #+end_src
 
-** Melpaの設定
-パッケージは Nix で入れており、init.el より前に ~package-activate-all~ が有効にする。
+** MELPA の設定
+パッケージは Nix で入れる。init.el の読み込み前に ~package-activate-all~ が有効化するので、
 ~package-initialize~ を呼び直す必要はない。
 #+begin_src emacs-lisp
 (with-eval-after-load 'package
@@ -158,7 +156,7 @@ FILENAME is shown in the error message."
   (load-file (format "%s/.emacs.d/init.el" (getenv "HOME"))))
 #+end_src
 
-** Warning回りの設定
+** 警告の表示
 #+begin_src emacs-lisp
 (setq warning-minimum-level :emergency)
 #+end_src
@@ -225,8 +223,8 @@ FILENAME is shown in the error message."
 
 *** パッケージの利用統計
 コマンドの実行回数、メジャーモードの有効化回数、パッケージがロードされたセッション数を
-~/.emacs.d/package-usage.eld に記録する。
-~M-x package-usage-write-report~ で ~/.emacs.d/package-usage-report.json にパッケージごとの集計を書き出す。
+=~/.emacs.d/package-usage.eld= に記録する。
+~M-x package-usage-write-report~ で =~/.emacs.d/package-usage-report.json= にパッケージごとの集計を書き出す。
 #+begin_src emacs-lisp
 (with-delayed-execution
   (require 'package-usage)
@@ -312,10 +310,9 @@ JSON-RPC でリモートファイルを扱う TRAMP バックエンド。=/rpc:u
 
 **** .out ファイルの ANSI カラーと carriage return
 色指定を表示へ反映し、エスケープシーケンス自体は削除せず非表示にする。
-carriage return も =^M= として表示しない。tqdm などのプログレスバーは
-端末と同様に上書きされたように見せるため、各行で最後の carriage return より
-前の部分を非表示にする。いずれも表示だけを変更し、
-バッファとファイルの内容は変更しない。
+carriage return も =^M= として表示しない。tqdm などのプログレスバーが端末と同じく
+上書きされて見えるよう、各行で最後の carriage return より前の部分を隠す。
+どちらも表示だけを変え、バッファとファイルの内容は変更しない。
 #+begin_src emacs-lisp
 (defun my/hide-overwritten-by-carriage-return ()
   "Hide text that a later carriage return on the same line overwrites.
@@ -369,8 +366,6 @@ TRAMP 接続を確立する。Projectile は未接続のままだとルート探
   (projectile-mode 1))
 
 
-(defun add-prefix-to-list (prefix string-list)
-  (mapcar (lambda (s) (concat prefix s)) string-list))
 (with-eval-after-load 'projectile
   ;; projectile-command-map には autoload がないので、読み込み後に割り当てる
   (keymap-global-set "C-c p" #'projectile-command-map)
@@ -455,13 +450,6 @@ TRAMP 接続を確立する。Projectile は未接続のままだとルート探
                         :sort 'visibility
                         :as #'buffer-name)))
     "Local buffer candidate source for `consult-buffer'.")
-(defun c/consult-line (&optional at-point)
-    "Consult-line uses thing-at-point if set C-u prefix."
-    (interactive "P")
-    (if at-point
-        (consult-line (thing-at-point 'symbol))
-      (consult-line)))
-
 (keymap-global-set "C-x b" #'consult-buffer)
 #+end_src
 
@@ -780,7 +768,7 @@ hydra の Toggle メニューから呼ぶ。autoload があるので設定は要
 (keymap-global-set "C-c C-y" #'consult-yasnippet)
 #+end_src
 
-** 補完UI拡張
+** 補完 UI の拡張
 *** アイコン表示
 **** kind-icon
 #+begin_src emacs-lisp
@@ -791,8 +779,8 @@ hydra の Toggle メニューから呼ぶ。autoload があるので設定は要
   (add-to-list 'corfu-margin-formatters #'kind-icon-margin-formatter))
 #+end_src
 
-* Git統合
-** Git操作
+* Git 連携
+** Git 操作
 *** 基本操作
 **** ghq / consult-gh / consult-ghq / magit
 コマンドから使う。どれも autoload があるので設定は要らない。
@@ -805,7 +793,7 @@ hydra の Toggle メニューから呼ぶ。autoload があるので設定は要
 #+end_src
 
 * Org-mode
-** Org基本機能
+** Org の基本機能
 *** コア機能
 **** org
 #+begin_src emacs-lisp
@@ -825,11 +813,6 @@ hydra の Toggle メニューから呼ぶ。autoload があるので設定は要
 (defun create-file (filename)
   (if (not (file-exists-p filename))
       (make-empty-file filename)))
-
-(defun create-new-org-file (path)
-  (let ((name (read-string "Name: ")))
-    (expand-file-name (format "%s.org"
-                              name) path)))
 
 (with-eval-after-load 'org
   (setq org-startup-folded 'fold
@@ -933,7 +916,7 @@ depth を負にして先に実行する。
   (customize-set-variable 'org-clock-ask-before-exiting nil))
 (add-hook 'kill-emacs-hook #'my/org-clock-out-on-exit -90)
 #+end_src
-** Org拡張機能
+** Org の拡張機能
 *** キャプチャ・ノート機能
 **** org-capture-programming-notes
 #+begin_src emacs-lisp
@@ -955,25 +938,6 @@ Each entry is:
   (KEY TITLE FILENAME SRC-LANG)")
 
 
-(defun my/org-roam-programming-template (spec)
-  "Create one org-roam-capture template from SPEC.
-
-SPEC is:
-  (KEY TITLE FILENAME SRC-LANG)"
-  (pcase-let ((`(,key ,title ,filename ,src-lang) spec))
-    `(,(concat "p" key)
-      ,title
-      plain
-      ,(format
-        "** %%?\n:PROPERTIES:\n:ID: %%(org-id-new)\n:END:\nCaptured: %%U\n\n#+begin_src %s\n%%i\n#+end_src\n"
-        src-lang)
-      :target
-      (file+olp+head
-       ,(format "programming/%s" filename)
-       ("Notes")
-       ,(format "#+title: %s\n#+filetags: :programming:%s:\n\n* Notes\n"
-                title src-lang))
-      :unnarrowed t)))
 (defun my/org-programming-capture-template (spec)
 
   "Create one org-capture template from SPEC.
@@ -1061,7 +1025,7 @@ SPEC is:
 #+begin_src emacs-lisp
 (with-eval-after-load 'org-roam-db
   (setq org-roam-database-connector 'sqlite)
-  (setq org-roam-db-gc-threshold (* 4 gc-cons-threshold)))
+  (setq org-roam-db-gc-threshold most-positive-fixnum))
 #+end_src
 
 **** org-roam-capture-template
@@ -1104,7 +1068,7 @@ SPEC is:
 (with-eval-after-load 'org-indent
   (set-face-attribute 'org-indent nil :inherit '(org-hide fixed-pitch) :height 0.85))
 (with-eval-after-load 'org
-  (set-face-attribute 'org-block nil            :foreground nil :inherit
+  (set-face-attribute 'org-block nil            :foreground 'unspecified :inherit
                       'fixed-pitch :height 1.0)
   (set-face-attribute 'org-code nil             :inherit '(shadow fixed-pitch) :height 0.85)
   (set-face-attribute 'org-verbatim nil         :inherit '(shadow fixed-pitch) :height 0.85)
@@ -1295,9 +1259,7 @@ SPEC is:
                                           (:hlines . "no")
                                           (:tangle . "no"))))
 (with-eval-after-load 'ob-lisp
-  (defalias 'org-babel-execute:common-lisp 'org-babel-execute:lisp)
-  (setq org-id-locations-file
-      (expand-file-name "org-id-locations" user-emacs-directory)))
+  (defalias 'org-babel-execute:common-lisp 'org-babel-execute:lisp))
 #+end_src
 
 **** org-super-agenda
@@ -1382,7 +1344,7 @@ ox-gfm / ox-hugo / ox-typst は読み込んだ時点で ~org-export-dispatch~ �
 #+end_src
 
 *** アーカイブ
-**** projectファイルをarchiveへ移動
+**** プロジェクトファイルを archive へ移動
 #+begin_src emacs-lisp
 (defun my/org-archive-project-file (file)
   "FILE を `org-prj-dir' から `org-archive-dir' へ移動する。
@@ -1464,19 +1426,10 @@ embark-act からファイルターゲットに対しても呼び出せる。"
 ;;; activate filter and call export function
 (defun org-mycal-export ()
   (interactive)
-  (let ((org-id-locations-file
-         (expand-file-name ".org-id-locations" user-emacs-directory)))
-    (org-icalendar-combine-agenda-files)))
-  ;; (let ((org-icalendar-verify-function 'org-mycal-export-limit))
-  ;;   (org-icalendar-combine-agenda-files)))
+  (org-icalendar-combine-agenda-files))
 #+end_src
 
-#+RESULTS:
-:results:
-org-mycal-export
-:end:
-
-* LSP・開発環境
+* LSP と開発環境
 ** Eglot
 *** 基本設定
 #+begin_src emacs-lisp
@@ -1484,10 +1437,6 @@ org-mycal-export
 (setopt eldoc-idle-delay 0.75)
 (setopt eldoc-echo-area-use-multiline-p nil)
 (setopt eldoc-documentation-strategy #'eldoc-documentation-compose)
-
-;; Option 1: Specify explicitly to use Orderless for Eglot
-(setq completion-category-overrides '((eglot (styles orderless))
-                                      (eglot-capf (styles orderless))))
 
 ;; Enable cache busting, depending on if your server returns
 ;; sufficiently many candidates in the first place.
@@ -1497,8 +1446,7 @@ org-mycal-export
     ;; Disable bytecode mode for eglot-booster to preserve proper UTF-8 encoding
     (setq eglot-booster-io-only t)
     (eglot-booster-mode 1)
-    (fset #'jsonrpc--log-event #'ignore) 
-    (setq eglot-events-buffer-size 0))
+    (fset #'jsonrpc--log-event #'ignore))
   (require 'eglot-x)
   (eglot-x-setup)
   (setopt eglot-x-enable-snippet-text-edit t
@@ -1561,17 +1509,8 @@ org-mycal-export
 ***** python
 #+begin_src emacs-lisp
 (defun kei/python-eglot-ensure ()
-  (setq eglot-ignored-server-capabilities '(:hoverProvider))
+  (setq-local eglot-ignored-server-capabilities '(:hoverProvider))
   (eglot-ensure))
-
-(defun kei/eglot-python-server-program-p (server-program)
-  (cl-labels ((python-mode-p (mode)
-                (memq (if (consp mode) (car mode) mode)
-                      '(python-mode python-ts-mode))))
-    (let ((modes (car server-program)))
-      (if (listp modes)
-          (cl-some #'python-mode-p modes)
-        (python-mode-p modes)))))
 
 (with-eval-after-load 'eglot
   (add-to-list 'eglot-server-programs
@@ -1699,7 +1638,7 @@ org-mycal-export
 ~reformatter-define~ には autoload があるので、使う箇所でそのまま呼ぶ。
 
 ** 言語別設定
-*** プログラムはviewモードにする
+*** プログラムは view-mode で開く
 #+begin_src emacs-lisp
 (defun kei/prog-mode-view-mode ()
   "Open file-visiting program buffers in `view-mode', except Haskell."
@@ -1718,17 +1657,17 @@ org-mycal-export
 
 *** dockerfile-ts-mode
 #+begin_src emacs-lisp
-(add-to-list 'auto-mode-alist '("\\Dockerfile$" . dockerfile-ts-mode))
-(add-to-list 'auto-mode-alist '("\\Dockerfile.dev$" . dockerfile-ts-mode))
-(add-to-list 'auto-mode-alist '("\\Dockerfile_Ecs$" . dockerfile-ts-mode))
-(add-to-list 'auto-mode-alist '("\\Dockerfile_EcsDeploy" . dockerfile-ts-mode))
+(add-to-list 'auto-mode-alist '("Dockerfile\\'" . dockerfile-ts-mode))
+(add-to-list 'auto-mode-alist '("Dockerfile\\.dev\\'" . dockerfile-ts-mode))
+(add-to-list 'auto-mode-alist '("Dockerfile_Ecs\\'" . dockerfile-ts-mode))
+(add-to-list 'auto-mode-alist '("Dockerfile_EcsDeploy\\'" . dockerfile-ts-mode))
 
 (add-hook 'dockerfile-ts-mode-hook #'flycheck-mode)
 #+end_src
 
 *** dotenv-mode
 #+begin_src emacs-lisp
-(add-to-list 'auto-mode-alist '(".env$" . dotenv-mode))
+(add-to-list 'auto-mode-alist '("\\.env\\'" . dotenv-mode))
 
 (with-eval-after-load 'dotenv-mode
  (add-hook 'dotenv-mode-hook #'view-mode))
@@ -1752,7 +1691,6 @@ org-mycal-export
 (add-to-list 'auto-mode-alist '("/etc/gitconfig\\'" . gitconfig-mode))
 
 (add-to-list 'auto-mode-alist '("/\\.gitattributes\\'" . gitattributes-mode))
-(add-to-list 'auto-mode-alist '("\.gitattributes$" . gitattributes-mode))
 (add-to-list 'auto-mode-alist '("/info/attributes\\'" . gitattributes-mode))
 (add-to-list 'auto-mode-alist '("/git/attributes\\'" . gitattributes-mode))
 #+end_src
@@ -1796,7 +1734,7 @@ JSON と JSON Lines (~.jsonl~) のファイルは ~jq~ で2スペースインデ
  (setq rust-format-on-save t))
 #+end_src
 
-**** Hydraメニュー
+**** Hydra メニュー
 #+begin_src emacs-lisp
 (major-mode-hydra-define (rust-mode rust-ts-mode)
  (:title "Rust" :color blue :quit-key "q" :foreign-keys warn :separator "╌")
@@ -1820,7 +1758,7 @@ JSON と JSON Lines (~.jsonl~) のファイルは ~jq~ で2スペースインデ
 **** 基本設定
 #+begin_src emacs-lisp
 (add-to-list 'auto-mode-alist '("\\.py$" . python-mode))
-(with-eval-after-load 'python-ts-mode
+(with-eval-after-load 'python
   (setopt python-shell-completion-native-enable nil))
 #+end_src
 
@@ -1850,7 +1788,7 @@ JSON と JSON Lines (~.jsonl~) のファイルは ~jq~ で2スペースインデ
 ;;                                (setq dap-python-executable (format "%s.venv/bin/python" (projectile-project-root)))))
 #+end_src
 
-**** uv設定
+**** uv の設定
 #+begin_src emacs-lisp
 (defcustom uv-command "uv"
  "command for running uv"
@@ -2075,8 +2013,9 @@ JSON と JSON Lines (~.jsonl~) のファイルは ~jq~ で2スペースインデ
 #+end_src
 
 *** overleaf
-overleaf.com のログインは reCAPTCHA があるので、ブラウザの開発者ツールから
-Cookie ヘッダ (=overleaf_session2=...=) をコピーし、=kei/overleaf-set-cookie= で保存する。
+overleaf.com のログインには reCAPTCHA があり、Emacs からはログインできない。
+ブラウザの開発者ツールで Cookie ヘッダ (=overleaf_session2=...=) をコピーし、
+~M-x kei/overleaf-set-cookie~ で保存する。
 #+begin_src emacs-lisp
 (defconst kei/overleaf-cookie-file (locate-user-emacs-file "overleaf-cookies")
   "overleaf.el のセッション Cookie を保存するファイル。")
@@ -2115,7 +2054,7 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
 *** reftex
 #+begin_src emacs-lisp
 (add-hook 'yatex-mode-hook #'reftex-mode)
-(add-hook 'reftex-mode-hook '(lambda()
+(add-hook 'reftex-mode-hook (lambda ()
                                (setq reftex-default-bibliography
                                      (let ((root (projectile-project-root)))
                                        (when root
@@ -2157,7 +2096,7 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
 #+end_src
 
 編集用のバッファでは最初から SKK を英数モードで有効にしておき、C-j だけで
-かな入力に切り替えられるようにする。かなモードで始めるとコードやコマンドを
+かな入力へ切り替えられるようにする。かなモードで始めるとコードやコマンドを
 打つたびに切り替えが要るので英数モードにする。magit や dired などの特殊な
 バッファでは SKK のキーマップがメジャーモードのキーを奪うので対象にしない。
 #+begin_src emacs-lisp
@@ -2176,7 +2115,6 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
 
 (with-eval-after-load 'agent-shell
   (require 'agent-shell-provider-usage)
-  (require 'agent-shell-session-name)
   (require 'agent-shell-subagent-indicator)
   (setopt agent-shell-anthropic-default-model-id "opus"
           agent-shell-openai-default-model-id "gpt-5.6-sol"
@@ -2439,7 +2377,7 @@ libghostty-vt を使う端末エミュレータ。~M-x ghostel~ で起動する�
 ~C-t~ は他のウィンドウへ移動するため、端末入力モードでも Emacs 側へ渡す。
 ~C-c [~ は tmux と同じ感覚でコピーモードに入り、もう一度押すか ~q~ で抜ける。
 ~q~ は ~C-u~ 付きで入って即時終了が無効なときも効くよう、明示的に割り当てる。
-コピーモード中は出力を止め、通常のバッファと同じく移動・選択・ ~M-w~ でコピーできる。
+コピーモード中は出力を止め、通常のバッファと同じく移動や選択をして ~M-w~ でコピーできる。
 #+begin_src emacs-lisp
 (with-eval-after-load 'ghostel
   (add-to-list 'ghostel-keymap-exceptions "C-t")
@@ -2471,21 +2409,20 @@ SQLite データベースファイルは ~parquet-view-open-sqlite~ で
 #+end_src
 
 ** rsync-mode
-rsync でプロジェクトをリモートホストへ同期する。デプロイ先の紐付けは
-プロジェクト固有なので init.el には書かず、各プロジェクトルートの
-.dir-locals.el に rsync-local-path / rsync-remote-paths を設定し、
-eval で rsync-mode を有効にする。
+rsync でプロジェクトをリモートホストへ同期する。デプロイ先はプロジェクトごとに
+違うので init.el には書かない。各プロジェクトルートの =.dir-locals.el= に
+=rsync-local-path= と =rsync-remote-paths= を設定し、eval で rsync-mode を有効にする。
 
 実装は home-manager/emacs/rsync-mode/ に置いたローカルパッケージを使う。
-非同期 process の sentinel は起動元バッファを安全に確認してから後処理し、
-Magit などが先にバッファを削除しても終了時にエラーにしない。
+非同期プロセスの sentinel は、起動元のバッファが残っているか確かめてから後処理する。
+Magit などが先にバッファを削除しても、終了時にエラーを出さない。
 
-rsync-excluded-dirs はプロジェクト単位の追加分なので、どこでも除外したい
-ものは rsync-default-excluded-dirs に置く。rsync--get-excludes が両者を
-マージして --exclude= に渡すため、値は正規表現ではなく rsync のパターン。
-末尾のスラッシュはディレクトリのみに一致させるためのもの。
+=rsync-excluded-dirs= はプロジェクトごとに追加する分なので、どこでも除外したい
+ものは =rsync-default-excluded-dirs= に置く。 ~rsync--get-excludes~ が両者を
+まとめて =--exclude== に渡すので、値は正規表現ではなく rsync のパターンで書く。
+末尾のスラッシュは、ディレクトリだけに一致させるために付けている。
 
-rsync / rsync-all には autoload がないので、コマンドを直接呼べるように
+~rsync~ と ~rsync-all~ には autoload がないので、コマンドを直接呼べるように
 起動後に require しておく。
 
 #+begin_src emacs-lisp
@@ -2495,26 +2432,6 @@ rsync / rsync-all には autoload がないので、コマンドを直接呼べ�
 (with-delayed-execution
   (require 'rsync-mode))
 #+end_src
-
-rsync-mode はシェル経由ではなく start-process (execvp) で rsync を起動するのに
-rsync--build-args / rsync--get-excludes で shell-quote-argument を使っている。
-shell-file-name が fish だと "@" が "\@" にクォートされ、そのまま rsync へ渡って
-"remote username contains invalid characters" (exit 255) で失敗する。
-nix store のパッケージには手を入れられないので、シェルを介さない引数組み立ての
-間だけ shell-quote-argument を identity に差し替える。
-
-advice-member-p で確認しているのは、init.el の再読み込みで同じ advice が
-重複して積まれないようにするため。
-
-#+begin_src emacs-lisp
-(defun rubric-generation--no-shell-quote (orig &rest args)
-  (cl-letf (((symbol-function 'shell-quote-argument) #'identity))
-    (apply orig args)))
-(dolist (fn '(rsync--build-args rsync--get-excludes))
-  (unless (advice-member-p #'rubric-generation--no-shell-quote fn)
-    (advice-add fn :around #'rubric-generation--no-shell-quote)))
-#+end_src
-
 
 #+begin_src emacs-lisp
 (defvar my/rsync-included-paths nil
@@ -2533,9 +2450,9 @@ advice-member-p で確認しているのは、init.el の再読み込みで同�
 #+end_src
 
 * ローカル設定
-dotfiles では管理したくないマシン固有の設定 (社内トークンの受け渡しなど) は
-~/.emacs.d/local.el に置く。home-manager は init.el / early-init.el / misc/ しか
-管理しないので、このファイルは上書きされず git 管理にも入らない。存在すれば読み込む。
+dotfiles で管理したくないマシン固有の設定 (社内トークンの受け渡しなど) は
+=~/.emacs.d/local.el= に置く。home-manager はこのファイルを配置しないので、
+上書きされず git 管理にも入らない。ファイルがあれば読み込む。
 
 #+begin_src emacs-lisp
 (let ((local-file (expand-file-name "local.el" user-emacs-directory)))

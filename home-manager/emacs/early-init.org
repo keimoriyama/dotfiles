@@ -1,7 +1,6 @@
 #+begin_src emacs-lisp
 ;;; early-init.el --- -*- lexical-binding: t -*-
 (setq debug-on-error t)
-(setq toggle-debug-on-error t)
 #+end_src
 
 * 起動中は GC を止める
@@ -11,13 +10,6 @@
 
 ;; Improve performance with language servers.
 (setq read-process-output-max (* 1024 1024)) ;; 1 MB
-#+end_src
-
-* lsp-use-plists
-lsp-mode 読み込み前に設定する必要がある。
-#+begin_src emacs-lisp
-(setenv "LSP_USE_PLISTS" "true")
-(setq lsp-use-plists t)
 #+end_src
 
 * Disable *startup/file-name-handler-alist* than enable it later for speed.
