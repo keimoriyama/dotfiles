@@ -299,6 +299,11 @@ JSON-RPC でリモートファイルを扱う TRAMP バックエンド。=/rpc:u
   (define-key puni-mode-map (kbd "M-z")  #'puni-squeeze))
 #+end_src
 
+**** expand-region
+#+begin_src emacs-lisp
+(keymap-global-set "C-=" #'er/expand-region)
+#+end_src
+
 *** 自動保存・リバート
 **** autorevert
 #+begin_src emacs-lisp
