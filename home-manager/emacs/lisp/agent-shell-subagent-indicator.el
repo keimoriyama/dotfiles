@@ -140,10 +140,10 @@ PARENT-SESSION-ID identifies the session that made the request."
             (when (buffer-live-p shell-buffer)
               (with-current-buffer shell-buffer
                 (when (eq process my-agent-shell-subagent--job-process)
-                  (my-agent-shell-subagent--store-job-result
-                   json-text (process-exit-status process) parent-session-id)
                   (setq my-agent-shell-subagent--job-process nil
-                        my-agent-shell-subagent--job-output-buffer nil)))))
+                        my-agent-shell-subagent--job-output-buffer nil)
+                  (my-agent-shell-subagent--store-job-result
+                   json-text (process-exit-status process) parent-session-id)))))
         (when (buffer-live-p output-buffer)
           (kill-buffer output-buffer))))))
 
@@ -251,6 +251,9 @@ PARENT-SESSION-ID identifies the session that made the request."
 (defvar-local my-agent-shell-subagent--watch-until nil
   "Earliest time at which an empty job watch may stop.")
 
+(defvar-local my-agent-shell-subagent--initialized-parent nil
+  "Parent session whose initial job check was already started.")
+
 (defvar-local my-agent-shell-subagent--subscribed-p nil
   "Non-nil when subagent events are monitored in the current buffer.")
 
@@ -295,14 +298,15 @@ PARENT-SESSION-ID identifies the session that made the request."
         my-agent-shell-subagent--watch-until nil))
 
 (defun my-agent-shell-subagent--ensure-monitor ()
-  "Start repeated job checks for the current buffer when needed."
-  (unless my-agent-shell-subagent--monitor-timer
-    (let ((buffer (current-buffer))
-          (now (float-time)))
-      (setq my-agent-shell-subagent--watch-until
-            (+ now my-agent-shell-subagent-request-timeout
-               my-agent-shell-subagent-poll-interval)
-            my-agent-shell-subagent--monitor-timer
+  "Start or extend repeated job checks for the current buffer."
+  (let ((buffer (current-buffer))
+        (now (float-time)))
+    (setq my-agent-shell-subagent--watch-until
+          (max (or my-agent-shell-subagent--watch-until 0)
+               (+ now my-agent-shell-subagent-request-timeout
+                  my-agent-shell-subagent-poll-interval)))
+    (unless my-agent-shell-subagent--monitor-timer
+      (setq my-agent-shell-subagent--monitor-timer
             (run-at-time
              0 my-agent-shell-subagent-poll-interval
              (lambda ()
@@ -312,31 +316,47 @@ PARENT-SESSION-ID identifies the session that made the request."
 
 (defun my-agent-shell-subagent--monitor-tick ()
   "Poll jobs and update the display, including while the parent is ready."
-  (if-let* ((parent-id (my-agent-shell-subagent--current-opencode-parent)))
-      (progn
-        (my-agent-shell-subagent--start-job-request parent-id)
-        (my-agent-shell-subagent--redraw)
-        (let ((now (float-time)))
-          (unless (or (and my-agent-shell-subagent--job-process
-                           (process-live-p my-agent-shell-subagent--job-process))
-                      (and my-agent-shell-subagent--watch-until
-                           (> my-agent-shell-subagent--watch-until now))
-                      (and (equal my-agent-shell-subagent--job-owner parent-id)
-                           (numberp my-agent-shell-subagent--job-count)
-                           (> my-agent-shell-subagent--job-count 0)))
-            (my-agent-shell-subagent--stop-monitor))))
-    (my-agent-shell-subagent--stop-monitor)))
+  (let ((now (float-time)))
+    (if-let* ((parent-id (my-agent-shell-subagent--current-opencode-parent)))
+        (let ((live-request
+               (and my-agent-shell-subagent--job-process
+                    (process-live-p my-agent-shell-subagent--job-process)))
+              (running-cache
+               (and (equal my-agent-shell-subagent--job-owner parent-id)
+                    (numberp my-agent-shell-subagent--job-count)
+                    (> my-agent-shell-subagent--job-count 0)))
+              (within-grace
+               (and my-agent-shell-subagent--watch-until
+                    (> my-agent-shell-subagent--watch-until now))))
+          (if (and (not live-request)
+                   (not running-cache)
+                   (not within-grace))
+              (progn
+                (my-agent-shell-subagent--stop-monitor)
+                (my-agent-shell-subagent--redraw))
+            (my-agent-shell-subagent--start-job-request parent-id)
+            (my-agent-shell-subagent--redraw)
+            (unless (or (and my-agent-shell-subagent--job-process
+                             (process-live-p my-agent-shell-subagent--job-process))
+                        (and my-agent-shell-subagent--watch-until
+                             (> my-agent-shell-subagent--watch-until now))
+                        (and (equal my-agent-shell-subagent--job-owner parent-id)
+                             (numberp my-agent-shell-subagent--job-count)
+                             (> my-agent-shell-subagent--job-count 0)))
+              (my-agent-shell-subagent--stop-monitor))))
+      (my-agent-shell-subagent--stop-monitor))))
 
 (defun my-agent-shell-subagent--tool-call-updated (event)
   "Watch jobs after a subagent tool call in EVENT starts or completes."
-  (when (my-agent-shell-subagent--tool-call-p
-         (map-nested-elt event '(:data :tool-call)))
+  (when (and my-agent-shell-subagent-monitor-mode
+             (my-agent-shell-subagent--tool-call-p
+              (map-nested-elt event '(:data :tool-call))))
     (my-agent-shell-subagent--ensure-monitor)))
 
-(defun my-agent-shell-subagent--setup-buffer (buffer)
-  "Install subagent monitoring in ready agent-shell BUFFER."
+(defun my-agent-shell-subagent--setup-buffer (buffer &optional initial-watch)
+  "Install monitoring in BUFFER, optionally making an INITIAL-WATCH."
   (with-current-buffer buffer
-    (when (my-agent-shell-subagent--current-opencode-parent)
+    (when-let* ((parent-id (my-agent-shell-subagent--current-opencode-parent)))
       (unless my-agent-shell-subagent--subscribed-p
         (agent-shell-subscribe-to
          :shell-buffer buffer
@@ -346,7 +366,10 @@ PARENT-SESSION-ID identifies the session that made the request."
       (unless (memq #'my-agent-shell-subagent--teardown-buffer kill-buffer-hook)
         (add-hook 'kill-buffer-hook
                   #'my-agent-shell-subagent--teardown-buffer nil t))
-      (my-agent-shell-subagent--ensure-monitor))))
+      (when (or initial-watch
+                (not (equal my-agent-shell-subagent--initialized-parent parent-id)))
+        (setq-local my-agent-shell-subagent--initialized-parent parent-id)
+        (my-agent-shell-subagent--ensure-monitor)))))
 
 (defun my-agent-shell-subagent--setup-header (&rest _)
   "Set up monitoring before agent-shell draws its first header."
@@ -380,12 +403,16 @@ PARENT-SESSION-ID identifies the session that made the request."
         (dolist (buffer (buffer-list))
           (when (with-current-buffer buffer
                   (derived-mode-p 'agent-shell-mode))
-            (my-agent-shell-subagent--setup-buffer buffer))))
+            (my-agent-shell-subagent--setup-buffer buffer t))))
     (advice-remove 'agent-shell--busy-indicator-frame
                    #'my-agent-shell-subagent--busy-frame-around)
     (advice-remove 'agent-shell--update-header-and-mode-line
                    #'my-agent-shell-subagent--setup-header)
-    (my-agent-shell-subagent--stop-all-monitors)))
+    (my-agent-shell-subagent--stop-all-monitors)
+    (dolist (buffer (buffer-list))
+      (with-current-buffer buffer
+        (when (derived-mode-p 'agent-shell-mode)
+          (my-agent-shell-subagent--redraw))))))
 
 (provide 'agent-shell-subagent-indicator)
 ;;; agent-shell-subagent-indicator.el ends here

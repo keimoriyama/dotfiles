@@ -506,7 +506,9 @@
   (let ((my-agent-shell-subagent-monitor-mode nil))
     (unwind-protect
         (cl-letf (((symbol-function 'my-agent-shell-subagent--setup-buffer)
-                   (lambda (_buffer) nil)))
+                   (lambda (_buffer &optional _initial-watch) nil))
+                  ((symbol-function 'my-agent-shell-subagent--redraw)
+                   (lambda () nil)))
           (my-agent-shell-subagent-monitor-mode 1)
           (should (advice-member-p
                    #'my-agent-shell-subagent--busy-frame-around
@@ -521,12 +523,13 @@
 (ert-deftest my-agent-shell-subagent-tool-event-starts-monitor ()
   "A subagent tool event starts polling even when its parent later becomes ready."
   (with-temp-buffer
-    (let (started)
+    (let ((my-agent-shell-subagent-monitor-mode t)
+          started)
       (cl-letf (((symbol-function 'my-agent-shell-subagent--ensure-monitor)
                  (lambda () (setq started t))))
         (my-agent-shell-subagent--tool-call-updated
          '((:data . ((:tool-call . ((:title . "subagent")
-                                   (:status . "completed")))))))
+                                    (:status . "completed")))))))
         (should started)))))
 
 (ert-deftest my-agent-shell-subagent-kill-buffer-stops-idle-monitor ()
@@ -553,6 +556,142 @@
         (kill-buffer shell))
       (when (timerp timer)
         (cancel-timer timer)))))
+
+(ert-deftest my-agent-shell-subagent-expired-watch-does-not-launch-request ()
+  "An expired zero watch stops before it can create another process."
+  (let ((process (make-pipe-process :name " *subagent-expired-request*" :noquery t))
+        (output (generate-new-buffer " *subagent-expired-output*"))
+        attempts)
+    (unwind-protect
+        (with-temp-buffer
+          (let ((monitor-timer (run-at-time 3600 nil #'ignore)))
+            (setq-local my-agent-shell-subagent--monitor-timer monitor-timer)
+            (setq-local my-agent-shell-subagent--job-count 0)
+            (setq-local my-agent-shell-subagent--job-owner "ses_parent")
+            (setq-local my-agent-shell-subagent--watch-until 1.0)
+            (cl-letf (((symbol-function 'agent-shell--state)
+                       (lambda ()
+                         (my-agent-shell-subagent-test--state
+                          'opencode "ses_parent" nil)))
+                      ((symbol-function 'float-time) (lambda () 10.0))
+                      ((symbol-function 'my-agent-shell-subagent--start-job-request)
+                       (lambda (_parent)
+                         (setq attempts (1+ (or attempts 0)))
+                         (my-agent-shell-subagent--track-request process output)))
+                      ((symbol-function 'my-agent-shell-subagent--redraw)
+                       (lambda () nil)))
+              (my-agent-shell-subagent--monitor-tick)
+              (should-not attempts)
+              (should-not (memq monitor-timer timer-list)))))
+      (when (buffer-live-p output) (kill-buffer output))
+      (when (process-live-p process) (delete-process process)))))
+
+(ert-deftest my-agent-shell-subagent-header-redraw-does-not-restart-watch ()
+  "Ordinary redraws do not resume a stopped watch for the same parent."
+  (with-temp-buffer
+    (let (starts)
+      (setq-local my-agent-shell-subagent--subscribed-p t)
+      (setq-local my-agent-shell-subagent--initialized-parent "ses_parent")
+      (cl-letf (((symbol-function 'agent-shell--state)
+                 (lambda ()
+                   (my-agent-shell-subagent-test--state
+                    'opencode "ses_parent" nil)))
+                ((symbol-function 'my-agent-shell-subagent--ensure-monitor)
+                 (lambda () (setq starts (1+ (or starts 0))))))
+        (my-agent-shell-subagent--setup-header)
+        (should-not starts)
+        (setq-local my-agent-shell-subagent--initialized-parent "ses_old_parent")
+        (cl-letf (((symbol-function 'agent-shell--state)
+                   (lambda ()
+                     (my-agent-shell-subagent-test--state
+                      'opencode "ses_restored_parent" nil))))
+          (my-agent-shell-subagent--setup-header)
+          (should (= 1 starts))
+          (should (equal "ses_restored_parent"
+                         my-agent-shell-subagent--initialized-parent)))))))
+
+(ert-deftest my-agent-shell-subagent-disabled-mode-ignores-tool-events ()
+  "No timer is restarted by events after monitor mode is disabled."
+  (with-temp-buffer
+    (let ((my-agent-shell-subagent-monitor-mode nil)
+          started)
+      (cl-letf (((symbol-function 'my-agent-shell-subagent--ensure-monitor)
+                 (lambda () (setq started t))))
+        (my-agent-shell-subagent--tool-call-updated
+         '((:data . ((:tool-call . ((:title . "subagent")
+                                    (:status . "completed")))))))
+        (should-not started)))))
+
+(ert-deftest my-agent-shell-subagent-disabled-mode-redraws-idle-count-away ()
+  "Disabling monitor mode redraws shells to remove idle counts."
+  (with-temp-buffer
+    (setq-local major-mode 'agent-shell-mode)
+    (let ((my-agent-shell-subagent-monitor-mode nil)
+          (shell (current-buffer))
+          updated-buffers)
+      (unwind-protect
+          (cl-letf (((symbol-function 'my-agent-shell-subagent--setup-buffer)
+                     (lambda (_buffer &optional _initial-watch) nil))
+                    ((symbol-function 'my-agent-shell-subagent--redraw)
+                     (lambda ()
+                       (push (current-buffer) updated-buffers))))
+            (my-agent-shell-subagent-monitor-mode 1)
+            (my-agent-shell-subagent-monitor-mode 0)
+            (should (memq shell updated-buffers)))
+        (when my-agent-shell-subagent-monitor-mode
+          (my-agent-shell-subagent-monitor-mode 0))))))
+
+(ert-deftest my-agent-shell-subagent-event-extends-existing-watch ()
+  "A new subagent event extends the grace period of an existing timer."
+  (with-temp-buffer
+    (let ((my-agent-shell-subagent-monitor-mode t)
+          (timer (run-at-time 3600 nil #'ignore)))
+      (setq-local my-agent-shell-subagent--monitor-timer timer)
+      (setq-local my-agent-shell-subagent--watch-until 100.0)
+      (unwind-protect
+          (cl-letf (((symbol-function 'float-time) (lambda () 100.0)))
+            (my-agent-shell-subagent--tool-call-updated
+             '((:data . ((:tool-call . ((:title . "subagent")
+                                        (:status . "completed")))))))
+            (should (>= my-agent-shell-subagent--watch-until 112.0)))
+        (cancel-timer timer)))))
+
+(ert-deftest my-agent-shell-subagent-busy-response-does-not-recurse-sentinel ()
+  "A response redraw never recursively finalizes the same request."
+  (let ((old-process (make-pipe-process :name " *subagent-recursion-old*" :noquery t))
+        (new-process (make-pipe-process :name " *subagent-recursion-new*" :noquery t))
+        (old-output (generate-new-buffer " *subagent-recursion-old-output*")))
+    (unwind-protect
+        (with-temp-buffer
+          (setq-local major-mode 'agent-shell-mode)
+          (setq-local agent-shell--state
+                      (my-agent-shell-subagent-test--state 'opencode "ses_parent" nil))
+          (with-current-buffer old-output
+            (insert "{\"data\":[]}"))
+          (my-agent-shell-subagent--track-request old-process old-output)
+          (process-put old-process 'my-agent-shell-subagent-parent "ses_parent")
+          (let ((real-process-status (symbol-function 'process-status))
+                (max-lisp-eval-depth 50))
+            (cl-letf (((symbol-function 'process-status)
+                       (lambda (process)
+                         (if (eq process old-process)
+                             'exit
+                           (funcall real-process-status process))))
+                      ((symbol-function 'process-exit-status)
+                       (lambda (_process) 0))
+                      ((symbol-function 'agent-shell--update-header-and-mode-line)
+                       (lambda (&rest _args)
+                         (my-agent-shell-subagent-busy-frames)))
+                      ((symbol-function 'executable-find)
+                       (lambda (_name) "/usr/bin/opencode"))
+                      ((symbol-function 'make-process)
+                       (lambda (&rest _args) new-process)))
+              (my-agent-shell-subagent--job-process-sentinel old-process "finished")
+              (should (eq new-process my-agent-shell-subagent--job-process))
+              (should-not (buffer-live-p old-output)))))
+      (when (buffer-live-p old-output) (kill-buffer old-output))
+      (when (process-live-p old-process) (delete-process old-process))
+      (when (process-live-p new-process) (delete-process new-process)))))
 
 (provide 'agent-shell-subagent-indicator-tests)
 ;;; agent-shell-subagent-indicator-tests.el ends here
