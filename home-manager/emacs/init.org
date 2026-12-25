@@ -2,7 +2,6 @@
 ** 本当の基本設定
 #+BEGIN_SRC emacs-lisp
 ;;; init.el --- -*- lexical-binding: t -*-
-(add-to-list 'load-path (expand-file-name "lisp" user-emacs-directory))
 
 ; 修飾キーをシステムに渡さない
 (setq mac-pass-control-to-system nil)

@@ -37,6 +37,9 @@ in
     packages.arto
     packages.rsync-mode
     packages.emacs-egui
+    packages.kei-lisp
+    packages.org-notion-sync
+    packages.marimo
 
     # terminal
     ghostel

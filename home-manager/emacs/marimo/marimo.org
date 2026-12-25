@@ -13,8 +13,9 @@ Emacs 29.1以上、Org、libxml2（HTMLの表・整形用）を使用する。
 
 対話的な表・グラフには、WebKit（xwidget）対応のGUI Emacsとemacs-eguiを使用する。
 emacs-eguiはParquet Explorerと同じパッケージを共有し、Webバックエンドで公式レンダラーを配信する。
-公式VS Code拡張0.18.3のレンダラーはNixパッケージのビルド時に取得し、SHA-256を検証して
-~/.emacs.d/lisp/marimo-renderer-vendor/~ に同梱する。通常は ~M-x marimo-install-renderer~ は不要である。
+公式VS Code拡張0.18.3のレンダラーは、Nixパッケージのビルド時に取得してSHA-256を検証する。
+取得したファイルは、marimoパッケージ内で =marimo.el= と同じディレクトリの =marimo-renderer-vendor/= へ置く。
+そのため、通常は ~M-x marimo-install-renderer~ を実行しなくてよい。
 ~marimo-renderer-assets-directory~ で取得済みの ~extension/dist/~ も指定できる。
 Nixで管理しない環境に手動で導入するときは ~M-x marimo-install-renderer~ を実行する
 （展開にunzipが必要）。この場合は ~user-emacs-directory/var/marimo-renderer/~ に保存する。

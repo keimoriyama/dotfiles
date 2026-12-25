@@ -2,7 +2,69 @@
   pkgs,
   epkgs,
   sources,
-}: {
+}: let
+  inherit (pkgs) lib;
+
+  # テストは配置しないので、パッケージのソースからも外す。
+  elispSource = dir:
+    lib.fileset.toSource {
+      root = dir;
+      fileset =
+        lib.fileset.difference
+        (lib.fileset.fileFilter (file: file.hasExt "el") dir)
+        (lib.fileset.fileFilter (file: lib.hasSuffix "-tests.el" file.name) dir);
+    };
+
+  marimoRendererAssets = pkgs.stdenvNoCC.mkDerivation {
+    pname = "marimo-renderer";
+    version = "0.18.3";
+    src = pkgs.fetchurl {
+      name = "marimo-team.vscode-marimo-0.18.3.vsix";
+      url = "https://open-vsx.org/api/marimo-team/vscode-marimo/0.18.3/file/marimo-team.vscode-marimo-0.18.3.vsix";
+      sha256 = "e36ddf808c7ef60ecc28869f4d96b1904ee1d037488ae655c25098bfb3c1d661";
+    };
+    nativeBuildInputs = [pkgs.unzip];
+    dontUnpack = true;
+    installPhase = ''
+      runHook preInstall
+      mkdir -p "$out" "$TMPDIR/marimo-renderer"
+      unzip -q "$src" "extension/dist/*" "extension/LICENSE.txt" \
+        -d "$TMPDIR/marimo-renderer"
+      cp -R "$TMPDIR/marimo-renderer/extension/dist/." "$out/"
+      install -m 644 "$TMPDIR/marimo-renderer/extension/LICENSE.txt" "$out/LICENSE.txt"
+      test -f "$out/renderer.mjs"
+      runHook postInstall
+    '';
+  };
+in rec {
+  kei-lisp = epkgs.trivialBuild {
+    pname = "kei-lisp";
+    version = "0.1.0";
+    src = elispSource ./lisp;
+    packageRequires = [epkgs.agent-shell];
+  };
+  org-notion-sync = epkgs.trivialBuild {
+    pname = "org-notion-sync";
+    version = "0.1.0";
+    src = elispSource ./org-notion-sync;
+  };
+  # marimo.el と marimo-renderer.el は load-file-name と同じディレクトリから
+  # 資源ファイルを探すので、.el と並べて配置する。
+  marimo = epkgs.trivialBuild {
+    pname = "marimo";
+    version = "0.1.0";
+    src = elispSource ./marimo;
+    packageRequires = [emacs-egui];
+    postInstall = ''
+      lisp="$out/share/emacs/site-lisp"
+      install -m 644 ${./marimo/marimo-renderer.html} "$lisp/marimo-renderer.html"
+      install -m 644 ${./marimo/marimo-lsp-compat.py} "$lisp/marimo-lsp-compat.py"
+      # .nosearch で、資源ディレクトリを load-path の自動追加から外す。
+      mkdir "$lisp/marimo-renderer-vendor"
+      touch "$lisp/marimo-renderer-vendor/.nosearch"
+      cp -Rs ${marimoRendererAssets}/. "$lisp/marimo-renderer-vendor/"
+    '';
+  };
   yatex = epkgs.melpaBuild {
     pname = "yatex";
     version = "0.0.1";
