@@ -189,22 +189,6 @@
         "type": "github"
       }
     },
-    "emacs-skills": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797017645,
-        "narHash": "sha256-+DGWGhWRbhiQyW+2ZZzFkyppv3tIs+YVM93aNlDcAEo=",
-        "owner": "xenodium",
-        "repo": "emacs-skills",
-        "rev": "7b89fcc2f690bd1c609bb275cc0e6058f31a95c3",
-        "type": "github"
-      },
-      "original": {
-        "owner": "xenodium",
-        "repo": "emacs-skills",
-        "type": "github"
-      }
-    },
     "emacs-tramp-rpc": {
       "inputs": {
         "nixpkgs": [
@@ -420,22 +404,6 @@
         "type": "github"
       }
     },
-    "natural-japanese": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1793968308,
-        "narHash": "sha256-9A0b6zuScFD7L6dfuVYTc/cfcDtveArBIkmfZrLHCcE=",
-        "owner": "coji",
-        "repo": "natural-japanese",
-        "rev": "840bd400cbcb64c8b64d492a144da54fc05776c5",
-        "type": "github"
-      },
-      "original": {
-        "owner": "coji",
-        "repo": "natural-japanese",
-        "type": "github"
-      }
-    },
     "nix-darwin": {
       "inputs": {
         "nixpkgs": [
@@ -607,20 +575,16 @@
         "brew-nix": "brew-nix",
         "cclens": "cclens",
         "emacs-overlay": "emacs-overlay",
-        "emacs-skills": "emacs-skills",
         "emacs-tramp-rpc": "emacs-tramp-rpc",
         "flake-parts": "flake-parts",
         "guard-and-guide": "guard-and-guide",
         "home-manager": "home-manager",
         "llm-agents": "llm-agents",
         "mole": "mole",
-        "natural-japanese": "natural-japanese",
         "nix-darwin": "nix-darwin",
         "nixos-wsl": "nixos-wsl",
         "nixpkgs": "nixpkgs_2",
-        "org-babel": "org-babel",
-        "suiko": "suiko",
-        "superpowers": "superpowers"
+        "org-babel": "org-babel"
       }
     },
     "rust-overlay": {
@@ -684,38 +648,6 @@
       "original": {
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "type": "github"
-      }
-    },
-    "suiko": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797681482,
-        "narHash": "sha256-Gh3qHLDo/ouMy4ZGbmICwlLShrnYvn+xvvy+Ls5J68c=",
-        "owner": "nwiizo",
-        "repo": "suiko",
-        "rev": "8240d826cd54a2552ab85af19feecf4710e19bfa",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nwiizo",
-        "repo": "suiko",
-        "type": "github"
-      }
-    },
-    "superpowers": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797033615,
-        "narHash": "sha256-uAzQlxQtuWLyT1XQqm/NOSzkT5TXpQgWLH+tUWMiXSM=",
-        "owner": "obra",
-        "repo": "superpowers",
-        "rev": "522986dabe61efd8bee711a6ffe30df679cf6195",
-        "type": "github"
-      },
-      "original": {
-        "owner": "obra",
-        "repo": "superpowers",
         "type": "github"
       }
     },

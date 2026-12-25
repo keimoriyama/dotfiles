@@ -35,27 +35,6 @@
         },
         "version": "87b7c74061cbc8edc86499c983db3eb05347d947"
     },
-    "emacs-agent-shell-dashboard": {
-        "cargoLock": null,
-        "date": "2026-07-25",
-        "extract": null,
-        "name": "emacs-agent-shell-dashboard",
-        "passthru": null,
-        "pinned": false,
-        "src": {
-            "deepClone": false,
-            "fetchSubmodules": false,
-            "leaveDotGit": false,
-            "name": null,
-            "owner": "wandersoncferreira",
-            "repo": "agent-shell-dashboard",
-            "rev": "e99436e78a2736c3eebdfd036d31f46b22214cde",
-            "sha256": "sha256-haBpwi/tLc+aJck7nLUDcEbZ4adaP4SqOKuj8OXIFn4=",
-            "sparseCheckout": [],
-            "type": "github"
-        },
-        "version": "e99436e78a2736c3eebdfd036d31f46b22214cde"
-    },
     "emacs-agent-shell-notifications": {
         "cargoLock": null,
         "date": "2026-03-21",
@@ -161,6 +140,27 @@
         },
         "version": "04676d57a1e602123a593836745a744d1b2028fb"
     },
+    "emacs-skills": {
+        "cargoLock": null,
+        "date": "2026-12-11",
+        "extract": null,
+        "name": "emacs-skills",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "xenodium",
+            "repo": "emacs-skills",
+            "rev": "7b89fcc2f690bd1c609bb275cc0e6058f31a95c3",
+            "sha256": "sha256-+DGWGhWRbhiQyW+2ZZzFkyppv3tIs+YVM93aNlDcAEo=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "7b89fcc2f690bd1c609bb275cc0e6058f31a95c3"
+    },
     "emacs-typst-ts-mode": {
         "cargoLock": null,
         "date": "2025-01-18",
@@ -244,5 +244,68 @@
             "type": "github"
         },
         "version": "096316545837ca70498023486390f74f6b7c8fd3"
+    },
+    "natural-japanese": {
+        "cargoLock": null,
+        "date": "2026-11-06",
+        "extract": null,
+        "name": "natural-japanese",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "coji",
+            "repo": "natural-japanese",
+            "rev": "840bd400cbcb64c8b64d492a144da54fc05776c5",
+            "sha256": "sha256-9A0b6zuScFD7L6dfuVYTc/cfcDtveArBIkmfZrLHCcE=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "840bd400cbcb64c8b64d492a144da54fc05776c5"
+    },
+    "suiko": {
+        "cargoLock": null,
+        "date": "2026-12-19",
+        "extract": null,
+        "name": "suiko",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "nwiizo",
+            "repo": "suiko",
+            "rev": "8240d826cd54a2552ab85af19feecf4710e19bfa",
+            "sha256": "sha256-Gh3qHLDo/ouMy4ZGbmICwlLShrnYvn+xvvy+Ls5J68c=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "8240d826cd54a2552ab85af19feecf4710e19bfa"
+    },
+    "superpowers": {
+        "cargoLock": null,
+        "date": "2026-12-11",
+        "extract": null,
+        "name": "superpowers",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "obra",
+            "repo": "superpowers",
+            "rev": "522986dabe61efd8bee711a6ffe30df679cf6195",
+            "sha256": "sha256-uAzQlxQtuWLyT1XQqm/NOSzkT5TXpQgWLH+tUWMiXSM=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "522986dabe61efd8bee711a6ffe30df679cf6195"
     }
 }

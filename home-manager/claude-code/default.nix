@@ -1,6 +1,6 @@
 {
   config,
-  inputs,
+  sources,
   lib,
   pkgs,
   isWork ? false,
@@ -11,7 +11,8 @@
   # コピーせずにこの場所から直接読む。skill や hook の配線は Claude Code に任せる。
   # Claude Code 以外へ skill を配るのは agent-skills.nix の役目。
   marketplaces = {
-    inherit (inputs) superpowers natural-japanese;
+    superpowers = sources.superpowers.src;
+    natural-japanese = sources.natural-japanese.src;
   };
   # dotfiles 側を実体にして symlink する。編集が switch なしで即反映される。
   link = path: config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/ghq/github.com/keimoriyama/dotfiles/home-manager/claude-code/${path}";

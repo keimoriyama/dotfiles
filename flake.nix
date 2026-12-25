@@ -36,23 +36,6 @@
       url = "github:Kyure-A/agent-skills-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    emacs-skills = {
-      url = "github:xenodium/emacs-skills";
-      flake = false;
-    };
-    suiko = {
-      url = "github:nwiizo/suiko";
-      flake = false;
-    };
-    superpowers = {
-      url = "github:obra/superpowers";
-      flake = false;
-    };
-    # 仕事の日本語文書を書く・直す skill (natural-japanese, critical-thinking)。
-    natural-japanese = {
-      url = "github:coji/natural-japanese";
-      flake = false;
-    };
     # Markdown ビューア。上流 flake でソースからビルドする。
     arto = {
       url = "github:arto-app/Arto";

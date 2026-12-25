@@ -2164,7 +2164,6 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
 
 (with-eval-after-load 'agent-shell
   (require 'agent-shell-provider-usage)
-  (require 'agent-shell-session-name)
   (setopt agent-shell-anthropic-default-model-id "opus"
           agent-shell-openai-default-model-id "gpt-5.6-sol"
           agent-shell-context-sources '(region error line)
@@ -2176,11 +2175,6 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
   ;; Codex のローカル rollout から時間枠制限を表示する。Claude の分は
   ;; claude-usage が担当する (ACP には使用率が流れてこない)。
   (add-hook 'agent-shell-mode-hook #'my-agent-shell-provider-usage-setup)
-
-  ;; バッファ名を "Claude@dotfiles <要約>" にする。要約は最初のプロンプトを
-  ;; 別プロセスの claude -p に投げて作る (ACP からはタイトルが流れてこない)。
-  (setopt agent-shell-buffer-name-format #'my-agent-shell-session-name-format)
-  (add-hook 'agent-shell-mode-hook #'my-agent-shell-session-name-setup)
 
   ;; 大きなファイルの Read 結果や Write の diff で描画が固まらないよう、
   ;; ツール出力を先頭 150 行と末尾 50 行だけにする。
@@ -2331,13 +2325,6 @@ acp.el の file handler に任せ、リモートのトランスクリプトは�
   (agent-shell-tramp-mode 1))
 #+end_src
 
-** agent-shell-dashboard
-全セッションを 1 つのバッファに俯瞰表示する。セッション一覧・kill・モデル変更は
-agent-shell-manager と重複していたので、そちらは外してこちらに一本化した。
-「Needs you」欄の要約は =claude -p= を非同期で呼ぶ既定の実装をそのまま使う。
-
-~M-x agent-shell-dashboard~ で使う。autoload があるので設定は要らない。
-
 * インタラクティブメニュー
 ** hydra メニュー群
 *** Toggle メニュー
@@ -2372,6 +2359,7 @@ agent-shell-manager と重複していたので、そちらは外してこちら
     (("a" agent-shell "start/select")
      ("n" agent-shell-new-shell "new")
      ("b" agent-shell-switch-buffer "switch")
+     ("l" agent-shell-list-buffers "list")
      ("z" my-agent-shell-sarashina-start "sarashina chat"))
     "Session"
     (("c" agent-shell-cycle-session-mode "cycle mode" :exit nil)

@@ -3,11 +3,12 @@
   pkgs,
   lib,
   inputs,
+  sources,
   ...
 }: {
   home.packages =
     [
-      (pkgs.callPackage ./suiko {inherit (inputs) suiko;})
+      (pkgs.callPackage ./suiko {suiko = sources.suiko.src;})
     ]
     ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
       inputs.arto.packages.${pkgs.stdenv.hostPlatform.system}.default

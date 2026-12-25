@@ -67,18 +67,6 @@
       epkgs.acp
     ];
   };
-  agent-shell-dashboard = epkgs.melpaBuild {
-    pname = "agent-shell-dashboard";
-    src = sources.emacs-agent-shell-dashboard.src;
-    version = "0.1.0";
-    packageRequires = [
-      epkgs.agent-shell
-      # Optional at runtime — (require 'modus-themes nil t) — but needed so
-      # byte-compilation resolves its faces. projectile stays out: it's only
-      # reached through fboundp guards.
-      epkgs.modus-themes
-    ];
-  };
   arto = epkgs.melpaBuild {
     pname = "arto";
     src = sources.emcas-arto.src;

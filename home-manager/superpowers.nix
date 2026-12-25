@@ -1,12 +1,12 @@
 {
-  inputs,
+  sources,
   pkgs,
   ...
 }: let
   sessionStart = ''
     #!${pkgs.bash}/bin/bash
-    export CLAUDE_PLUGIN_ROOT=${inputs.superpowers}
-    exec ${pkgs.bash}/bin/bash ${inputs.superpowers}/hooks/session-start
+    export CLAUDE_PLUGIN_ROOT=${sources.superpowers.src}
+    exec ${pkgs.bash}/bin/bash ${sources.superpowers.src}/hooks/session-start
   '';
 in {
   home.file = {
@@ -32,5 +32,5 @@ in {
     };
   };
 
-  xdg.configFile."opencode/plugins/superpowers".source = inputs.superpowers;
+  xdg.configFile."opencode/plugins/superpowers".source = sources.superpowers.src;
 }

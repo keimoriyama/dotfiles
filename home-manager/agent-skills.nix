@@ -1,9 +1,12 @@
 {
-  inputs,
+  sources,
   lib,
   ...
 }: let
-  inherit (inputs) emacs-skills suiko superpowers natural-japanese;
+  emacs-skills = sources.emacs-skills.src;
+  suiko = sources.suiko.src;
+  superpowers = sources.superpowers.src;
+  natural-japanese = sources.natural-japanese.src;
 
   # Claude Code には plugin として入れる source。~/.claude/skills にも置くと
   # 同じ skill が二重に見えるので、共有の ~/.agents/skills にだけ置く。

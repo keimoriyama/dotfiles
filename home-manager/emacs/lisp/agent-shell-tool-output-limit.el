@@ -56,7 +56,7 @@ follow the omission note so the tail renders as it would have in full."
 
 (defun my-agent-shell-tool-output-limit-setup ()
   "Cap the line count of tool output that agent-shell displays."
-  (advice-add 'agent-shell--truncate-tool-output-lines
+  (advice-add 'agent-shell--truncate-tool-lines
               :filter-return #'my-agent-shell-tool-output-limit-lines))
 
 (provide 'agent-shell-tool-output-limit)

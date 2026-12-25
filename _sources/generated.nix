@@ -4,7 +4,8 @@
   fetchurl,
   fetchFromGitHub,
   dockerTools,
-}: {
+}:
+{
   claude-usage-line = {
     pname = "claude-usage-line";
     version = "2.1.0";
@@ -24,18 +25,6 @@
       sha256 = "sha256-vUTneF2d1U8/xfx4K9So81mtWDobFrP7uFcdS7qO3KI=";
     };
     date = "2026-11-14";
-  };
-  emacs-agent-shell-dashboard = {
-    pname = "emacs-agent-shell-dashboard";
-    version = "e99436e78a2736c3eebdfd036d31f46b22214cde";
-    src = fetchFromGitHub {
-      owner = "wandersoncferreira";
-      repo = "agent-shell-dashboard";
-      rev = "e99436e78a2736c3eebdfd036d31f46b22214cde";
-      fetchSubmodules = false;
-      sha256 = "sha256-haBpwi/tLc+aJck7nLUDcEbZ4adaP4SqOKuj8OXIFn4=";
-    };
-    date = "2026-07-25";
   };
   emacs-agent-shell-notifications = {
     pname = "emacs-agent-shell-notifications";
@@ -97,6 +86,18 @@
     };
     date = "2024-04-29";
   };
+  emacs-skills = {
+    pname = "emacs-skills";
+    version = "7b89fcc2f690bd1c609bb275cc0e6058f31a95c3";
+    src = fetchFromGitHub {
+      owner = "xenodium";
+      repo = "emacs-skills";
+      rev = "7b89fcc2f690bd1c609bb275cc0e6058f31a95c3";
+      fetchSubmodules = false;
+      sha256 = "sha256-+DGWGhWRbhiQyW+2ZZzFkyppv3tIs+YVM93aNlDcAEo=";
+    };
+    date = "2026-12-11";
+  };
   emacs-typst-ts-mode = {
     pname = "emacs-typst-ts-mode";
     version = "aee8ff090cff6f39a70ac2c9035b1eb2b69924d7";
@@ -144,5 +145,41 @@
       sha256 = "sha256-aDwqj9myaGRkAcVkC2upHtQT+uq/ZRk72teWz6egCsc=";
     };
     date = "2022-05-02";
+  };
+  natural-japanese = {
+    pname = "natural-japanese";
+    version = "840bd400cbcb64c8b64d492a144da54fc05776c5";
+    src = fetchFromGitHub {
+      owner = "coji";
+      repo = "natural-japanese";
+      rev = "840bd400cbcb64c8b64d492a144da54fc05776c5";
+      fetchSubmodules = false;
+      sha256 = "sha256-9A0b6zuScFD7L6dfuVYTc/cfcDtveArBIkmfZrLHCcE=";
+    };
+    date = "2026-11-06";
+  };
+  suiko = {
+    pname = "suiko";
+    version = "8240d826cd54a2552ab85af19feecf4710e19bfa";
+    src = fetchFromGitHub {
+      owner = "nwiizo";
+      repo = "suiko";
+      rev = "8240d826cd54a2552ab85af19feecf4710e19bfa";
+      fetchSubmodules = false;
+      sha256 = "sha256-Gh3qHLDo/ouMy4ZGbmICwlLShrnYvn+xvvy+Ls5J68c=";
+    };
+    date = "2026-12-19";
+  };
+  superpowers = {
+    pname = "superpowers";
+    version = "522986dabe61efd8bee711a6ffe30df679cf6195";
+    src = fetchFromGitHub {
+      owner = "obra";
+      repo = "superpowers";
+      rev = "522986dabe61efd8bee711a6ffe30df679cf6195";
+      fetchSubmodules = false;
+      sha256 = "sha256-uAzQlxQtuWLyT1XQqm/NOSzkT5TXpQgWLH+tUWMiXSM=";
+    };
+    date = "2026-12-11";
   };
 }

@@ -2,6 +2,7 @@
   pkgs,
   lib,
   inputs,
+  sources,
   isWork ? false,
   ...
 }: let
@@ -15,7 +16,7 @@
   # skill が参照する補助ファイルを読めるようにする。
   # 属性名には store パスの文字列コンテキストを持たせられないので外す。
   # store パスへの依存は superpowers.nix の plugin の symlink が保つ。
-  superpowersPath = builtins.unsafeDiscardStringContext "${inputs.superpowers}";
+  superpowersPath = builtins.unsafeDiscardStringContext "${sources.superpowers.src}";
   opencodeConfig =
     lib.recursiveUpdate (lib.importJSON ./opencode/opencode.json) {
       permission.external_directory."${superpowersPath}/**" = "allow";

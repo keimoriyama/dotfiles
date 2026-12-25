@@ -43,11 +43,6 @@ src.git="https://github.com/junyi-hou/agent-shell-tramp"
 src.branch="main"
 fetch.github="junyi-hou/agent-shell-tramp"
 
-[emacs-agent-shell-dashboard]
-src.git="https://github.com/wandersoncferreira/agent-shell-dashboard"
-src.branch="main"
-fetch.github="wandersoncferreira/agent-shell-dashboard"
-
 [emacs-egui]
 src.git="https://github.com/nohzafk/emacs-egui"
 src.branch="main"
@@ -62,3 +57,19 @@ fetch.github="high-moctane/mocword"
 src.webpage="https://registry.npmjs.org/claude-usage-line/latest"
 src.regex='"version":"([^"]+)"'
 fetch.url="https://registry.npmjs.org/claude-usage-line/-/claude-usage-line-$ver.tgz"
+
+[emacs-skills]
+src.git="https://github.com/xenodium/emacs-skills"
+fetch.github="xenodium/emacs-skills"
+
+[natural-japanese]
+src.git="https://github.com/coji/natural-japanese"
+fetch.github="coji/natural-japanese"
+
+[suiko]
+src.git="https://github.com/nwiizo/suiko"
+fetch.github="nwiizo/suiko"
+
+[superpowers]
+src.git="https://github.com/obra/superpowers"
+fetch.github="obra/superpowers"
