@@ -89,6 +89,13 @@
                 my-agent-shell-subagent-test--running-tool-calls
                 "{\"data\":[]}" "ses_parent"))))
 
+(ert-deftest my-agent-shell-subagent-effective-count-falls-back-on-invalid-shape ()
+  "JSON without a valid data array is not an authoritative zero count."
+  (dolist (json-text '("{}" "[]" "{\"error\":{}}" "{\"data\":{}}"))
+    (should (= 1 (my-agent-shell-subagent--effective-running-count
+                  my-agent-shell-subagent-test--running-tool-calls
+                  json-text "ses_parent")))))
+
 (defun my-agent-shell-subagent-test--state (identifier parent-id tool-calls)
   "Build an agent-shell state fixture with IDENTIFIER, PARENT-ID, TOOL-CALLS."
   (list (cons :agent-config (list (cons :identifier identifier)))
@@ -99,6 +106,7 @@
   "The busy frame uses a valid OpenCode job result after tool completion."
   (with-temp-buffer
     (setq-local my-agent-shell-subagent--job-count 1)
+    (setq-local my-agent-shell-subagent--job-owner "ses_parent")
     (cl-letf (((symbol-function 'agent-shell--state)
                (lambda ()
                  (my-agent-shell-subagent-test--state
@@ -112,6 +120,7 @@
   "A valid zero-job result suppresses a stale running tool call."
   (with-temp-buffer
     (setq-local my-agent-shell-subagent--job-count 0)
+    (setq-local my-agent-shell-subagent--job-owner "ses_parent")
     (cl-letf (((symbol-function 'agent-shell--state)
                (lambda ()
                  (my-agent-shell-subagent-test--state
@@ -131,6 +140,99 @@
                   my-agent-shell-subagent-test--running-tool-calls))))
       (should (equal "Subagents: 1" (my-agent-shell-subagent-busy-frames))))))
 
+(ert-deftest my-agent-shell-subagent-busy-frame-ignores-previous-parent-cache ()
+  "A cached count is used only by the parent session that produced it."
+  (with-temp-buffer
+    (setq-local my-agent-shell-subagent--job-count 4)
+    (setq-local my-agent-shell-subagent--job-owner "ses_old_parent")
+    (cl-letf (((symbol-function 'agent-shell--state)
+               (lambda ()
+                 (my-agent-shell-subagent-test--state
+                  'opencode "ses_new_parent"
+                  my-agent-shell-subagent-test--completed-tool-calls)))
+              ((symbol-function 'my-agent-shell-subagent--start-job-request)
+               (lambda (_parent-id) nil)))
+      (should (eq 'wide (my-agent-shell-subagent-busy-frames)))
+      (should-not my-agent-shell-subagent--job-count)
+      (should-not my-agent-shell-subagent--job-owner))))
+
+(ert-deftest my-agent-shell-subagent-store-job-result-records-owner ()
+  "A successful response stores the parent session that owns its count."
+  (with-temp-buffer
+    (cl-letf (((symbol-function 'agent-shell--state)
+               (lambda ()
+                 (my-agent-shell-subagent-test--state
+                  'opencode "ses_parent" nil))))
+      (my-agent-shell-subagent--store-job-result
+       my-agent-shell-subagent-test--jobs-json 0 "ses_parent"))
+    (should (= 1 my-agent-shell-subagent--job-count))
+    (should (equal "ses_parent" my-agent-shell-subagent--job-owner))))
+
+(ert-deftest my-agent-shell-subagent-missing-executable-clears-cache ()
+  "If OpenCode cannot be found, a stale API count is not reused."
+  (with-temp-buffer
+    (setq-local my-agent-shell-subagent--job-count 1)
+    (setq-local my-agent-shell-subagent--job-owner "ses_parent")
+    (cl-letf (((symbol-function 'agent-shell--state)
+               (lambda ()
+                 (my-agent-shell-subagent-test--state
+                  'opencode "ses_parent"
+                  my-agent-shell-subagent-test--completed-tool-calls)))
+              ((symbol-function 'executable-find)
+               (lambda (_name) nil)))
+      (should (eq 'wide (my-agent-shell-subagent-busy-frames)))
+      (should-not my-agent-shell-subagent--job-count))))
+
+(ert-deftest my-agent-shell-subagent-launch-error-clears-cache-and-output ()
+  "A process launch error clears stale results and temporary output."
+  (let ((real-generate-buffer (symbol-function 'generate-new-buffer))
+        generated-buffers)
+    (with-temp-buffer
+      (setq-local my-agent-shell-subagent--job-count 1)
+      (setq-local my-agent-shell-subagent--job-owner "ses_parent")
+      (cl-letf (((symbol-function 'agent-shell--state)
+                 (lambda ()
+                   (my-agent-shell-subagent-test--state
+                    'opencode "ses_parent"
+                    my-agent-shell-subagent-test--completed-tool-calls)))
+                ((symbol-function 'executable-find)
+                 (lambda (_name) "/usr/bin/opencode"))
+                ((symbol-function 'generate-new-buffer)
+                 (lambda (name)
+                   (let ((buffer (funcall real-generate-buffer name)))
+                     (push buffer generated-buffers)
+                     buffer)))
+                ((symbol-function 'make-process)
+                 (lambda (&rest _args) (error "Launch failed"))))
+        (should (eq 'wide (my-agent-shell-subagent-busy-frames)))
+        (should-not my-agent-shell-subagent--job-count)))
+    (dolist (buffer generated-buffers)
+      (should-not (buffer-live-p buffer)))))
+
+(ert-deftest my-agent-shell-subagent-init-error-cleans-created-process ()
+  "An initialization error after process creation releases every resource."
+  (let ((process (make-pipe-process :name " *subagent-launch-test*" :noquery t)))
+    (unwind-protect
+        (with-temp-buffer
+          (setq-local my-agent-shell-subagent--job-count 1)
+          (setq-local my-agent-shell-subagent--job-owner "ses_parent")
+          (cl-letf (((symbol-function 'agent-shell--state)
+                     (lambda ()
+                       (my-agent-shell-subagent-test--state
+                        'opencode "ses_parent"
+                        my-agent-shell-subagent-test--completed-tool-calls)))
+                    ((symbol-function 'executable-find)
+                     (lambda (_name) "/usr/bin/opencode"))
+                    ((symbol-function 'make-process)
+                     (lambda (&rest _args) process))
+                    ((symbol-function 'my-agent-shell-subagent--track-request)
+                     (lambda (&rest _args) (error "Initialization failed"))))
+            (should (eq 'wide (my-agent-shell-subagent-busy-frames)))
+            (should-not my-agent-shell-subagent--job-count)
+            (should-not (process-live-p process))))
+      (when (process-live-p process)
+        (delete-process process)))))
+
 (ert-deftest my-agent-shell-subagent-store-job-result-stores-count ()
   "A successful response stores its parsed count in the current buffer."
   (with-temp-buffer
@@ -146,6 +248,7 @@
   "A response for a previous parent leaves the current count unchanged."
   (with-temp-buffer
     (setq-local my-agent-shell-subagent--job-count 4)
+    (setq-local my-agent-shell-subagent--job-owner "ses_parent")
     (cl-letf (((symbol-function 'agent-shell--state)
                (lambda ()
                  (my-agent-shell-subagent-test--state
@@ -158,6 +261,7 @@
   "A failed request clears the cached count and enables fallback."
   (with-temp-buffer
     (setq-local my-agent-shell-subagent--job-count 4)
+    (setq-local my-agent-shell-subagent--job-owner "ses_parent")
     (cl-letf (((symbol-function 'agent-shell--state)
                (lambda ()
                  (my-agent-shell-subagent-test--state
@@ -170,6 +274,7 @@
   "Malformed successful output clears the cached count and enables fallback."
   (with-temp-buffer
     (setq-local my-agent-shell-subagent--job-count 4)
+    (setq-local my-agent-shell-subagent--job-owner "ses_parent")
     (cl-letf (((symbol-function 'agent-shell--state)
                (lambda ()
                  (my-agent-shell-subagent-test--state
@@ -177,6 +282,42 @@
       (my-agent-shell-subagent--store-job-result
        "not json" 0 "ses_parent"))
     (should-not my-agent-shell-subagent--job-count)))
+
+(ert-deftest my-agent-shell-subagent-timeout-cleans-falls-back-and-retries ()
+  "A timed-out request is cleaned up and polling later resumes."
+  (let ((now 11.0)
+        attempted-at)
+    (with-temp-buffer
+      (let ((process (make-pipe-process :name " *subagent-timeout-test*" :noquery t))
+            (output (generate-new-buffer " *subagent-timeout-output*")))
+        (setq-local my-agent-shell-subagent--job-count 1)
+        (setq-local my-agent-shell-subagent--job-owner "ses_parent")
+        (setq-local my-agent-shell-subagent--last-job-request 1.0)
+        (my-agent-shell-subagent--track-request process output)
+        (cl-letf (((symbol-function 'agent-shell--state)
+                   (lambda ()
+                     (my-agent-shell-subagent-test--state
+                      'opencode "ses_parent"
+                      my-agent-shell-subagent-test--completed-tool-calls)))
+                  ((symbol-function 'float-time)
+                   (lambda () now))
+                  ((symbol-function 'executable-find)
+                   (lambda (_name)
+                     (when (>= now 13.0) "/usr/bin/opencode")))
+                  ((symbol-function 'make-process)
+                   (lambda (&rest _args)
+                     (setq attempted-at now)
+                     (error "Simulated launch failure"))))
+          (should (eq 'wide (my-agent-shell-subagent-busy-frames)))
+          (should-not my-agent-shell-subagent--job-count)
+          (should-not (process-live-p process))
+          (should-not (buffer-live-p output))
+          (setq now 12.0)
+          (my-agent-shell-subagent-busy-frames)
+          (should-not attempted-at)
+          (setq now 13.0)
+          (my-agent-shell-subagent-busy-frames)
+          (should (= 13.0 attempted-at)))))))
 
 (ert-deftest my-agent-shell-subagent-poll-due-respects-interval-and-live-process ()
   "Polling waits two seconds and never overlaps a live request."
@@ -202,6 +343,43 @@
                    (error "Unexpected process"))))
         (my-agent-shell-subagent--start-job-request "ses_parent")))
     (should-not started)))
+
+(ert-deftest my-agent-shell-subagent-sentinel-preserves-newer-request ()
+  "An old sentinel neither updates the cache nor untracks a newer request."
+  (let ((old-process (make-pipe-process :name " *subagent-old-request*" :noquery t))
+        (new-process (make-pipe-process :name " *subagent-new-request*" :noquery t))
+        (old-output (generate-new-buffer " *subagent-old-output*"))
+        (new-output (generate-new-buffer " *subagent-new-output*")))
+    (unwind-protect
+        (with-temp-buffer
+          (setq-local my-agent-shell-subagent--job-count 7)
+          (setq-local my-agent-shell-subagent--job-owner "ses_parent")
+          (my-agent-shell-subagent--track-request old-process old-output)
+          (process-put old-process 'my-agent-shell-subagent-parent "ses_parent")
+          (my-agent-shell-subagent--track-request new-process new-output)
+          (process-put new-process 'my-agent-shell-subagent-parent "ses_parent")
+          (let ((real-process-status (symbol-function 'process-status)))
+            (cl-letf (((symbol-function 'agent-shell--state)
+                       (lambda ()
+                         (my-agent-shell-subagent-test--state
+                          'opencode "ses_parent" nil)))
+                      ((symbol-function 'process-status)
+                       (lambda (process)
+                         (if (eq process old-process)
+                             'exit
+                           (funcall real-process-status process))))
+                      ((symbol-function 'process-exit-status)
+                       (lambda (_process) 0)))
+              (my-agent-shell-subagent--job-process-sentinel old-process "finished")))
+          (should (eq new-process my-agent-shell-subagent--job-process))
+          (should (eq new-output my-agent-shell-subagent--job-output-buffer))
+          (should (= 7 my-agent-shell-subagent--job-count))
+          (should-not (buffer-live-p old-output))
+          (should (buffer-live-p new-output)))
+      (when (buffer-live-p old-output) (kill-buffer old-output))
+      (when (buffer-live-p new-output) (kill-buffer new-output))
+      (when (process-live-p old-process) (delete-process old-process))
+      (when (process-live-p new-process) (delete-process new-process)))))
 
 (ert-deftest my-agent-shell-subagent-kill-buffer-cleans-request-resources ()
   "Killing a shell stops its pending request and removes its output buffer."
