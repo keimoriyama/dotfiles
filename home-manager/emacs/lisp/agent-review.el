@@ -74,6 +74,12 @@ For example, \"*.out\", \"logs/*\" or \"Cargo.lock\".  No escaping is needed."
   :type '(repeat string)
   :safe #'agent-review--list-of-strings-p)
 
+(defcustom agent-review-untracked-max-size 1000000
+  "Untracked files larger than this many bytes are listed without content.
+A git review reads every untracked file, so a dataset or checkpoint left
+outside .gitignore would otherwise be loaded whole."
+  :type 'integer)
+
 (defcustom agent-review-git-poll-interval 2
   "Seconds between checks of the working tree shown in a visible git review."
   :type 'number)
@@ -628,13 +634,27 @@ show only that commit's changes against its first parent."
                          "\0" t))))
     (append
      (agent-review--parse-diff diff)
-     (mapcan (lambda (f)
-               (when-let* ((content (agent-review--read-file (expand-file-name f root))))
-                 (cons (list :kind 'file :file f :note "untracked")
-                       (cl-loop for text in (agent-review--lines content)
-                                for n from 1
-                                collect (list :kind 'add :file f :new n :text text)))))
-             untracked))))
+     (mapcan (lambda (f) (agent-review--untracked-entries root f)) untracked))))
+
+(defun agent-review--untracked-entries (root file)
+  "Return the entries showing untracked FILE under ROOT as added lines.
+Oversized and binary files get only a header noting why."
+  (let* ((abs (expand-file-name file root))
+         (size (file-attribute-size (file-attributes abs))))
+    (cond
+     ((not (file-regular-p abs)) nil)
+     ((and size (> size agent-review-untracked-max-size))
+      (list (list :kind 'file :file file
+                  :note (format "untracked, %s, not shown"
+                                (file-size-human-readable size)))))
+     (t
+      (when-let* ((content (agent-review--read-file abs)))
+        (if (string-search "\0" content)
+            (list (list :kind 'file :file file :note "untracked, binary, not shown"))
+          (cons (list :kind 'file :file file :note "untracked")
+                (cl-loop for text in (agent-review--lines content)
+                         for n from 1
+                         collect (list :kind 'add :file file :new n :text text)))))))))
 
 (defun agent-review--git-state (root)
   "Return a value that changes whenever the working tree under ROOT does.

@@ -83,8 +83,10 @@
   "Return a read-only command to evaluate QUERY against FILE."
   (pcase engine
     ('duckdb
-     (append (list program "-batch" "-no-stdin" "-json" "-readonly")
-             (and parquet-view--sql (list file))
+     ;; DuckDB refuses -readonly for its in-memory database, which a
+     ;; Parquet query runs in, so only a database file is opened read-only.
+     (append (list program "-batch" "-no-stdin" "-json")
+             (and parquet-view--sql (list "-readonly" file))
              (list "-c" query)))
     ('sqlite
      (append (list program "-json" "-batch" "-noinit" "-readonly")
@@ -113,6 +115,7 @@
   (let ((text (cond
                ((null value) "")
                ((eq value t) "true")
+               ((eq value :json-false) "false")
                ((stringp value) value)
                (t (format "%S" value)))))
     (replace-regexp-in-string "[\n\r\t]+" " " text)))
@@ -194,7 +197,9 @@
               (format "Could not parse the page:\n%s"
                       (error-message-string err))))))
       (parquet-view--show-error
-       (format "DuckDB exited with status %d\n\n%s" status
+       (format "%s exited with status %d\n\n%s"
+               (if (eq parquet-view--engine 'sqlite) "sqlite3" "DuckDB")
+               status
                (if (buffer-live-p errors)
                    (with-current-buffer errors (buffer-string))
                  "")))))
@@ -228,13 +233,16 @@
       :noquery t
       :command (parquet-view--command parquet-view--engine program file query)
       :sentinel
-      (lambda (_process _event)
-        (when (and (buffer-live-p buffer)
-                   (not (process-live-p _process)))
-          (with-current-buffer buffer
-            (parquet-view--finish revision offset
-                                  (process-exit-status _process)
-                                  output errors))))))))
+      (lambda (process _event)
+        (unless (process-live-p process)
+          (if (buffer-live-p buffer)
+              (with-current-buffer buffer
+                (parquet-view--finish revision offset
+                                      (process-exit-status process)
+                                      output errors))
+            (dolist (temp (list output errors))
+              (when (buffer-live-p temp)
+                (kill-buffer temp))))))))))
 
 (defun parquet-view-next-page ()
   "Show the next page of rows."

@@ -37,7 +37,7 @@ stay content."
   "Return OUTPUT with the lines between its head and tail omitted.
 When the omitted lines close or open a code fence, matching fence lines
 follow the omission note so the tail renders as it would have in full."
-  (let* ((lines (split-string output "\n"))
+  (let* ((lines (and (stringp output) (split-string output "\n")))
          (count (length lines))
          (head my-agent-shell-tool-output-head-lines)
          (tail my-agent-shell-tool-output-tail-lines))

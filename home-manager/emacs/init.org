@@ -2213,6 +2213,8 @@ agent-shell が無いときや送信先で空入力したときは指示を kill
 Git レビューでは、通常の index と working tree の =git diff= を表示する。
 =s= で hunk (なければファイル) を通常の Git index にステージし、=HEAD= と working tree は変更しない。
 ステージ後にソースコードを編集した場合は、新たな未ステージ差分だけを表示する。
+未追跡ファイルのうちバイナリと =agent-review-untracked-max-size= (1MB) を超えるものは、
+中身を読まずにファイル名だけを表示する。
 =S= でローカルコミットまたは未コミット差分を選択する。
 =f= ではそのバッファに表示するファイルを選択する。
 =agent-review-hidden-file-globs= には =("*.out" "logs/*")= のようなワイルドカードを
