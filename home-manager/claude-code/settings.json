@@ -86,6 +86,7 @@
         "~/.local/share/uv",
         "~/.local/share/wandb",
         "~/.local/state/cabal",
+        "~/.nix-defexpr",
         "~/.npm",
         "~/.rustup",
         "~/Library/Caches/pip",
@@ -127,6 +128,9 @@
     },
     "network": {
       "allowLocalBinding": true,
+      "allowUnixSockets": [
+        "/var/folders/_g/g4chdsh176j2zgyxwvclb88r0000gn/T/emacs501/server"
+      ],
       "allowedDomains": [
         "*"
       ]

@@ -22,7 +22,8 @@
 - 英語から日本語へ翻訳するときは、汎用モデルで訳さず `sarashina translate` を使う。
   原文は引数展開を避けて標準入力から渡す (`printf '%s' "$text" | sarashina translate`)。
   常体は `--style plain`、敬体は `--style polite` を指定する。API キーは `SARASHINA_API_KEY` から読む。
-- 日本語を書く時は、`textlint`を使用する
+- 日本語を書く時は、`textlint`を使用する。mcpがあるので確認する。
+- sshする時は、ホスト名を聞く。勝手にssh接続して調査しない。
 
 ## スキル
 
