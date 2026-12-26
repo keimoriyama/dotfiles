@@ -758,7 +758,9 @@ Claude の値は =claude-usage= の取得結果を使い、取得が終わるた
 Codex の値は rollout ファイルに残る直近の rate limit から読む。
 
 dashboard の agenda はプロジェクトのファイルだけから集める。
-=dashboard-agenda-release-buffers= は走査のたびに開いたバッファを閉じるので、journal まで含めると作り直すたびに百数十のファイルを開き直すことになり、数秒かかる。
+journal まで含めると、作り直すたびに百数十のファイルを走査することになり、数秒かかる。
+走査で開いたバッファは閉じずに残す。
+閉じると、作り直すたびにファイルを開き直し、 =org-mode= や git-gutter の立ち上げが毎回走る。
 =C-c a= の agenda には journal も残す。
 
 agenda のファイルを =fundamental-mode= で開いたバッファが残っていると、agenda が出なくなる。
@@ -770,7 +772,7 @@ org-roam は =auto-mode-alist= を空にしてファイルを開いてから =or
 そのため、agenda の項目を 1 回挿入するだけで走査が 4 回走る。
 挿入の間は最初の結果を使い回し、走査を 1 回にする。
 #+begin_src emacs-lisp
-(setq dashboard-agenda-release-buffers t)
+(setq dashboard-agenda-release-buffers nil)
 
 (defun kei/dashboard--repair-agenda-buffers ()
   "agenda のファイルを `org-mode' 以外で開いているバッファを `org-mode' にする。"
