@@ -761,7 +761,8 @@ dashboard の agenda はプロジェクトのファイルだけから集める�
 =dashboard-agenda-release-buffers= は走査のたびに開いたバッファを閉じるので、journal まで含めると作り直すたびに百数十のファイルを開き直すことになり、数秒かかる。
 =C-c a= の agenda には journal も残す。
 
-agenda のファイルを =fundamental-mode= で開いたバッファが残っていると、 =org-scan-tags= が "Cache must be active" で失敗し、agenda が出なくなる。
+agenda のファイルを =fundamental-mode= で開いたバッファが残っていると、agenda が出なくなる。
+=org-scan-tags= が "Cache must be active" で失敗するためだ。
 org-roam は =auto-mode-alist= を空にしてファイルを開いてから =org-mode= にするので、その間に中断されるとこうしたバッファが残ると考えられる。
 走査の前に、こうしたバッファを =org-mode= にし直す。
 #+begin_src emacs-lisp
