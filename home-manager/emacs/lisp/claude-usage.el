@@ -73,6 +73,9 @@ last successful fetch.")
 (defvar claude-usage--timer nil)
 (defvar claude-usage--process nil)
 
+(defvar claude-usage-update-hook nil
+  "Hook run after every fetch, successful or not.")
+
 (defvar claude-usage-mode-line-string ""
   "Mode-line construct showing Claude usage.")
 
@@ -310,37 +313,43 @@ Signal an error on malformed input."
   "Recompute `claude-usage-mode-line-string' from the current state."
   (setq claude-usage-mode-line-string
         (claude-usage--format-mode-line claude-usage--state))
-  (force-mode-line-update t))
+  (force-mode-line-update t)
+  (run-hooks 'claude-usage-update-hook))
+
+(defun claude-usage-windows (&optional state)
+  "Return the usage windows worth showing for STATE.
+STATE defaults to the latest known usage.  Each window is a plist in
+`agent-usage-format-windows''s shape; nil means nothing is known yet."
+  (let* ((state (or state claude-usage--state))
+         (five-hour (plist-get state :five-hour))
+         (seven-day (plist-get state :seven-day))
+         (org (plist-get state :org)))
+    (cond
+     ;; A contract billed against a spending limit leaves the time
+     ;; windows at zero, so the limit is the only figure worth room.
+     (org (list (list :label "Org" :used org
+                      :detail (claude-usage--spend-detail state)
+                      :reset (plist-get state :org-reset))))
+     ;; The spending limit reaches the CLI over OAuth, which can
+     ;; fail; the time windows it falls back to are zero on such a
+     ;; seat and would read as an untouched quota.
+     ((plist-get state :enterprise)
+      (list (list :label "Org" :used nil :reset :null)))
+     ((and five-hour seven-day)
+      (list (list :label "5h" :used five-hour
+                  :reset (plist-get state :five-hour-reset))
+            (list :label "7d" :used seven-day
+                  :reset (plist-get state :seven-day-reset)))))))
 
 (defun claude-usage--format-mode-line (state &optional now)
   "Return the mode-line text for STATE relative to NOW.
 This string reaches the mode line by symbol indirection, where
 %-constructs are not decoded, so its percent signs stay single."
-  (let* ((five-hour (plist-get state :five-hour))
-         (seven-day (plist-get state :seven-day))
-         (org (plist-get state :org))
-         (windows
-          (cond
-           ;; A contract billed against a spending limit leaves the time
-           ;; windows at zero, so the limit is the only figure worth room.
-           (org (list (list :label "Org" :used org
-                            :detail (claude-usage--spend-detail state)
-                            :reset (plist-get state :org-reset))))
-           ;; The spending limit reaches the CLI over OAuth, which can
-           ;; fail; the time windows it falls back to are zero on such a
-           ;; seat and would read as an untouched quota.
-           ((plist-get state :enterprise)
-            (list (list :label "Org" :used nil :reset :null)))
-           ((and five-hour seven-day)
-            (list (list :label "5h" :used five-hour
-                        :reset (plist-get state :five-hour-reset))
-                  (list :label "7d" :used seven-day
-                        :reset (plist-get state :seven-day-reset)))))))
-    (if windows
-        (concat " Claude"
-                (agent-usage-format-windows windows now)
-                (if (plist-get state :error) "*" ""))
-      " Claude ?")))
+  (if-let* ((windows (claude-usage-windows state)))
+      (concat " Claude"
+              (agent-usage-format-windows windows now)
+              (if (plist-get state :error) "*" ""))
+    " Claude ?"))
 
 (defun claude-usage--mode-line ()
   "Return the Claude usage construct for a Claude agent shell."
