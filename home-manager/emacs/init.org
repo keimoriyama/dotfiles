@@ -2142,13 +2142,15 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
   (require 'agent-shell-tool-output-limit)
   (my-agent-shell-tool-output-limit-setup)
 
-  ;; エージェントの選択肢は Claude Code、Codex、OpenCode だけにする。
-  ;; Sarashina は選択肢に入れず、hydra の dispatcher から
-  ;; `my-agent-shell-sarashina-start' で起動する。
+  ;; エージェントの選択肢は Claude Code、Codex、OpenCode、Sarashina だけにする。
+  ;; Sarashina は OpenCode 経由で対話するエージェント。ツールはすべて拒否し、
+  ;; 会話だけにする。API キーは環境変数 SARASHINA_API_KEY から読む。
+  (require 'agent-shell-sarashina)
   (setopt agent-shell-agent-configs
           (list #'agent-shell-anthropic-make-claude-code-config
                 #'agent-shell-openai-make-codex-config
-                #'agent-shell-opencode-make-agent-config))
+                #'agent-shell-opencode-make-agent-config
+                #'my-agent-shell-sarashina-make-agent-config))
 
   ;; cmd+enter (M-RET) で送信し、RET は改行にする。既定で M-RET にあった
   ;; override 送信 (busy 中に queue と steer を入れ替える) は C-M-RET に移す。
