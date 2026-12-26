@@ -40,6 +40,7 @@ in
     packages.kei-lisp
     packages.org-notion-sync
     packages.marimo
+    pdf-tools
 
     # terminal
     ghostel

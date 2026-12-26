@@ -84,16 +84,19 @@ emacsclient 用にサーバーを起動する。モードラインには桁番�
           'executable-make-buffer-file-executable-if-script-p)
 #+end_src
 
-** 大きいファイルは開かない
-10MB を超えるファイルは確認せずに開くのを拒否する。
+** TRAMP 経由の大きいファイルは開かない
+TRAMP 経由で 10MB を超えるファイルを開こうとしたら、確認せずに拒否する。
+大きいファイルは転送に時間がかかり、その間 Emacs が止まる。
+ローカルのファイルは大きさを確かめずに開く。
 標準では =large-file-warning-threshold= を超えると確認を求めるだけなので、
-=abort-if-file-too-large= を置き換えてエラーにする。
+=abort-if-file-too-large= を置き換える。
 #+begin_src emacs-lisp
 (setq large-file-warning-threshold (* 10 1024 1024))
 (defun my/refuse-large-file (size _op-type filename &optional _offer-raw)
-  "Signal an error when SIZE exceeds `large-file-warning-threshold'.
-FILENAME is shown in the error message."
-  (when (and large-file-warning-threshold size
+  "Signal an error when remote FILENAME exceeds `large-file-warning-threshold'.
+SIZE is the file size.  Local files are always allowed."
+  (when (and (file-remote-p filename)
+             large-file-warning-threshold size
              (> size large-file-warning-threshold))
     (user-error "%s は %s あり、上限 %s を超えています"
                 (file-name-nondirectory filename)
@@ -375,6 +378,7 @@ TRAMP 接続を確立する。Projectile は未接続のままだとルート探
                (not (file-remote-p default-directory nil t))
                (not (file-directory-p default-directory)))
       (user-error "Project directory does not exist: %s" default-directory))
+    (kei/org-project-display-note)
     (projectile-find-file))
   (setopt projectile-switch-project-action #'my/projectile-switch-find-file)
 
@@ -411,6 +415,92 @@ TRAMP 接続を確立する。Projectile は未接続のままだとルート探
 
   (advice-add 'projectile-known-projects :filter-return
               #'my/projectile-refresh-ghq-projects))
+#+end_src
+
+**** org のプロジェクトとの紐付け
+リポジトリのルートは、org-files の =projects/*.org= の先頭にあるプロパティドロワーへ書く。
+1つの org ファイルに、複数のリポジトリを空白で区切って書ける。
+#+begin_example
+:PROPERTIES:
+:ID:       ...
+:PROJECT_ROOT: ~/ghq/github.com/keimoriyama/dotfiles/
+:END:
+#+end_example
+~C-c p p~ で紐付いたプロジェクトを開くと、org ファイルを別ウィンドウに出してからファイル検索に進む。
+~C-c p L~ で今のプロジェクトを org ファイルに紐付け、~C-c p N~ で紐付いた org ファイルを開く。
+
+#+begin_src emacs-lisp
+(defun kei/org-project--normalize-root (root)
+  "比較のために ROOT を末尾にスラッシュの付いた絶対パスにする。
+ローカルのパスはシンボリックリンクを解決する。リモートのパスは接続しないよう展開だけにする。"
+  (file-name-as-directory
+   (if (file-remote-p root)
+       (expand-file-name root)
+     (file-truename root))))
+
+(defun kei/org-project--roots (file)
+  "org ファイル FILE の先頭のプロパティドロワーにある PROJECT_ROOT の一覧を返す。"
+  (require 'org)
+  (with-temp-buffer
+    (insert-file-contents file)
+    (let ((limit (save-excursion
+                   (if (re-search-forward "^\\*+ " nil t)
+                       (match-beginning 0)
+                     (point-max)))))
+      (when (re-search-forward "^[ \t]*:PROJECT_ROOT:[ \t]*\\(.*\\)$" limit t)
+        (mapcar #'org-entry-restore-space
+                (split-string (match-string 1)))))))
+
+(defun kei/org-project-file-for-root (root)
+  "プロジェクトのルート ROOT に紐付いた org ファイルを返す。"
+  (let ((root (kei/org-project--normalize-root root)))
+    (seq-find (lambda (file)
+                (member root (mapcar #'kei/org-project--normalize-root
+                                     (kei/org-project--roots file))))
+              (directory-files org-prj-dir t "\\.org\\'"))))
+
+(defun kei/org-project-display-note ()
+  "今のプロジェクトに紐付いた org ファイルを別ウィンドウに出す。"
+  (when-let* ((root (projectile-project-root))
+              (file (kei/org-project-file-for-root root)))
+    (display-buffer (find-file-noselect file)
+                    '((display-buffer-reuse-window display-buffer-pop-up-window)
+                      (inhibit-same-window . t)))))
+
+(defun kei/org-project-open-note ()
+  "今のプロジェクトに紐付いた org ファイルを開く。"
+  (interactive)
+  (let ((root (or (projectile-project-root)
+                  (user-error "プロジェクトの中ではありません"))))
+    (find-file (or (kei/org-project-file-for-root root)
+                   (user-error "%s に紐付いた org ファイルがありません"
+                               (abbreviate-file-name root))))))
+
+(defun kei/org-project-link (file)
+  "今のプロジェクトを org のプロジェクトファイル FILE に紐付ける。"
+  (interactive
+   (list (expand-file-name
+          (read-file-name "org のプロジェクト: "
+                          (file-name-as-directory org-prj-dir) nil t nil
+                          (lambda (name)
+                            (or (file-directory-p name)
+                                (string-suffix-p ".org" name)))))))
+  (let* ((root (file-name-as-directory
+                (abbreviate-file-name
+                 (or (projectile-project-root)
+                     (user-error "プロジェクトの中ではありません")))))
+         (linked (kei/org-project-file-for-root root)))
+    (when (and linked (not (file-equal-p linked file)))
+      (user-error "%s はすでに %s に紐付いています"
+                  root (file-name-nondirectory linked)))
+    (with-current-buffer (find-file-noselect file)
+      (org-entry-add-to-multivalued-property (point-min) "PROJECT_ROOT" root)
+      (save-buffer))
+    (message "%s を %s に紐付けました" root (file-name-nondirectory file))))
+
+(with-eval-after-load 'projectile
+  (keymap-set projectile-command-map "N" #'kei/org-project-open-note)
+  (keymap-set projectile-command-map "L" #'kei/org-project-link))
 #+end_src
 
 
@@ -1574,11 +1664,53 @@ embark-act からファイルターゲットに対しても呼び出せる。"
 (add-hook 'typst-ts-mode-hook #'eglot-ensure)
 #+end_src
 ***** Latex
+digestif は texliveFull に含まれる。
+=\sec= から =\section= のようなコマンドや、数式中の =\alpha= などの記号を補完できる。
+digestif の候補は、YaTeX の補完表から作る候補 (後述の =kei/yatex-completion-at-point=) と同じ一覧にまとめる。重複する名前は digestif の候補を残す。
 #+begin_src emacs-lisp
-;; (add-hook 'yatex-mode-hook #'eglot-ensure)
-;; (with-eval-after-load 'eglot
-;;   (add-to-list 'eglot-server-programs
-;;                '((yatex-mode bibtex-mode) . ("texlab"))))
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs
+               '((yatex-mode :language-id "latex") . ("digestif"))))
+
+(defun kei/yatex-eglot-ensure ()
+  "TeX ファイルで digestif を起動する。"
+  (unless (and buffer-file-name
+               (string-match-p "\\.bib\\'" buffer-file-name))
+    (eglot-ensure)))
+(add-hook 'yatex-mode-hook #'kei/yatex-eglot-ensure)
+
+(defun kei/yatex-eglot-completion-at-point ()
+  "digestif の候補に、digestif にない YaTeX の補完表の候補を足す。"
+  (let ((lsp (eglot-completion-at-point))
+        (lsp-names nil))
+    (cape-wrap-super
+     (lambda () lsp)
+     (lambda ()
+       (when-let* ((res (kei/yatex-completion-at-point)))
+         (if (not lsp)
+             res
+           (append res
+                   (list :predicate
+                         (lambda (cand)
+                           (unless lsp-names
+                             (setq lsp-names (make-hash-table :test #'equal))
+                             (dolist (name (all-completions "" (nth 2 lsp)))
+                               (puthash name t lsp-names)))
+                           (not (gethash cand lsp-names)))))))))))
+
+(defun kei/yatex-merge-eglot-capf ()
+  "digestif の接続状態に合わせて YaTeX バッファの補完関数を入れ替える。"
+  (when (derived-mode-p 'yatex-mode)
+    (setq-local completion-at-point-functions
+                (cons (if (eglot-managed-p)
+                          #'kei/yatex-eglot-completion-at-point
+                        #'kei/yatex-completion-at-point)
+                      (seq-remove (lambda (f)
+                                    (memq f '(eglot-completion-at-point
+                                              kei/yatex-completion-at-point
+                                              kei/yatex-eglot-completion-at-point)))
+                                  completion-at-point-functions)))))
+(add-hook 'eglot-managed-mode-hook #'kei/yatex-merge-eglot-capf)
 #+end_src
 ** highlight-indent-guides
 #+begin_src emacs-lisp
@@ -2003,9 +2135,10 @@ JSON と JSON Lines (~.jsonl~) のファイルは ~jq~ で2スペースインデ
   (setopt YaTeX-inhibit-prefix-letter  t)
   (setopt tex-command  "platex -kanji=utf8")
   (setopt YaTeX-dvi2-command-ext-alist
-     '(("Skim" . ".pdf")))
-  (setopt dvi2-command "open -a Skim")
-  (setopt tex-pdfview-command "open -a Skim")
+          '(("pdf-tools" . ".pdf")
+            ("Skim" . ".pdf")))
+  (setopt dvi2-command "pdf-tools")
+  (setopt tex-pdfview-command "pdf-tools")
   (major-mode-hydra-define yatex-mode
      (:title "Yatex" :color blue :quit-key "q" :foreign-keys warn :separator "╌")
    ("reftex"
@@ -2015,6 +2148,128 @@ JSON と JSON Lines (~.jsonl~) のファイルは ~jq~ で2スペースインデ
     (("m" YaTeX-typeset-menu "typeset")
      ("b" YaTeX-make-begin-end "begin env")
      ("s" YaTeX-make-section "section env")))))
+#+end_src
+
+**** PDF のプレビュー
+YaTeX のプレビュー (=C-c C-t p=) は、既定のコマンドを =pdf-tools= にしている。
+このときは外部コマンドを起動せず、PDF を pdf-tools で別ウィンドウに表示する。
+すでに開いている PDF は読み直す。
+Skim で開きたいときは、プレビューのコマンドを聞かれたところで =open -a Skim= と入力する。
+#+begin_src emacs-lisp
+(defun kei/yatex-preview-with-pdf-tools (orig command file &rest args)
+  "COMMAND が pdf-tools なら、FILE を Emacs の pdf-view-mode で開く。
+それ以外のコマンドは ORIG に ARGS とともに渡す。"
+  (if (not (string= (string-trim command) "pdf-tools"))
+      (apply orig command file args)
+    (setq dvi2-command command)
+    (let* ((dir (save-excursion
+                  (YaTeX-visit-main t)
+                  default-directory))
+           (pdf (expand-file-name (if (string-suffix-p ".pdf" file)
+                                      file
+                                    (concat file ".pdf"))
+                                  dir))
+           (buf (find-buffer-visiting pdf)))
+      (unless (file-exists-p pdf)
+        (user-error "%s がありません。先にタイプセットしてください"
+                    (abbreviate-file-name pdf)))
+      (if buf
+          (with-current-buffer buf
+            (revert-buffer t t))
+        (setq buf (find-file-noselect pdf)))
+      (display-buffer buf '((display-buffer-reuse-window
+                             display-buffer-pop-up-window)
+                            (inhibit-same-window . t))))))
+
+(with-eval-after-load 'yatexprc
+  (advice-add 'YaTeX-preview :around #'kei/yatex-preview-with-pdf-tools))
+#+end_src
+
+**** 見出しの色
+YaTeX は見出しを黄色の文字に青い背景で塗るので読みにくい。
+背景を外し、階層ごとに catppuccin の色を文字に付ける。
+#+begin_src emacs-lisp
+(defun kei/yatex-set-sectioning-faces ()
+  "YaTeX の見出しフェイスを catppuccin の配色に合わせる。"
+  (apply #'custom-set-faces
+         (seq-map-indexed
+          (lambda (color level)
+            `(,(intern (format "YaTeX-sectioning-%d" level))
+              ((t (:foreground ,(catppuccin-get-color color cat-flavor)
+                   :background unspecified
+                   :weight bold)))))
+          '(red peach mauve blue sapphire teal green))))
+
+(with-eval-after-load 'yatex19
+  (with-eval-after-load 'catppuccin-theme
+    (kei/yatex-set-sectioning-faces)))
+#+end_src
+
+**** 補完表を使った補完
+YaTeX は =yatex-mode= の中で =~/.yatexrc= と =./.yatexrc= の学習結果を読んでから =yatex-mode-hook= を呼ぶ。
+hook の時点で使える次の表から、corfu の候補を作る。
+- section 型、maketitle 型、large 型のコマンド (組み込み、=~/.yatexrc=、=./.yatexrc= の順に引く)
+- =\begin{= と =\end{= のあとの環境名
+- 数式記号とギリシャ文字 (=;= や =:= で入力する表と同じもの)
+
+cape-tex は =\alpha= を Unicode の α に置き換えるので、TeX ファイルでは外す。
+#+begin_src emacs-lisp
+(defun kei/yatex--table-keys (type)
+  "YaTeX の TYPE 型の補完表にあるコマンド名を、バッファ固有の表から順に返す。"
+  (mapcar #'car
+          (append (symbol-value (intern (format "tmp-%s-table" type)))
+                  (symbol-value (intern (format "user-%s-table" type)))
+                  (symbol-value (intern (format "%s-table" type))))))
+
+(defun kei/yatex--math-keys ()
+  "YaTeX の数式記号とギリシャ文字のコマンド名を返す。"
+  (require 'yatexmth)
+  (seq-filter #'stringp
+              (mapcar #'cadr (append YaTeX-math-sign-alist
+                                     YaTeX-greek-key-alist))))
+
+(defun kei/yatex--tag (kind names)
+  "NAMES の各文字列に補完候補の種類 KIND を付ける。"
+  (mapcar (lambda (name) (propertize name 'kei-yatex-kind kind)) names))
+
+(defun kei/yatex--capf-result (beg candidates)
+  "BEG から point までを CANDIDATES で補完する capf の戻り値を作る。"
+  (list beg (point) (delete-dups candidates)
+        :exclusive 'no
+        :annotation-function
+        (lambda (cand)
+          (concat " " (get-text-property 0 'kei-yatex-kind cand)))
+        :company-kind
+        (lambda (cand)
+          (pcase (get-text-property 0 'kei-yatex-kind cand)
+            ("env" 'module)
+            ("math" 'operator)
+            (_ 'keyword)))))
+
+(defun kei/yatex-completion-at-point ()
+  "YaTeX の補完表から LaTeX のコマンド名と環境名を補完する。"
+  (cond
+   ((looking-back "\\\\\\(?:begin\\|end\\){\\([^}\n]*\\)"
+                  (line-beginning-position))
+    (kei/yatex--capf-result (match-beginning 1)
+                            (kei/yatex--tag "env" (kei/yatex--table-keys 'env))))
+   ((save-excursion
+      (skip-chars-backward "a-zA-Z@")
+      (eq (char-before) ?\\))
+    (kei/yatex--capf-result
+     (save-excursion (skip-chars-backward "a-zA-Z@") (point))
+     (append (kei/yatex--tag "section" (kei/yatex--table-keys 'section))
+             (kei/yatex--tag "maketitle" (kei/yatex--table-keys 'singlecmd))
+             (kei/yatex--tag "large" (kei/yatex--table-keys 'fontsize))
+             (kei/yatex--tag "math" (kei/yatex--math-keys)))))))
+
+(defun kei/yatex-setup-capf ()
+  "YaTeX バッファの補完関数を設定する。"
+  (setq-local completion-at-point-functions
+              (cons #'kei/yatex-completion-at-point
+                    (remq #'cape-tex
+                          (default-value 'completion-at-point-functions)))))
+(add-hook 'yatex-mode-hook #'kei/yatex-setup-capf)
 #+end_src
 
 *** overleaf
@@ -2417,6 +2672,26 @@ SQLite データベースファイルは ~parquet-view-open-sqlite~ で
 (keymap-global-set "C-c d d" #'parquet-view-open-db)
 (autoload 'parquet-view-open-sqlite "parquet-view" nil t)
 (keymap-global-set "C-c d s" #'parquet-view-open-sqlite)
+#+end_src
+
+** pdf-tools
+PDF を doc-view の代わりに pdf-view-mode で表示する。
+描画サーバーの epdfinfo は Nix の pdf-tools パッケージに同梱されるので、起動時にビルドしない。
+~pdf-loader-install~ は =auto-mode-alist= への登録だけを行い、本体は PDF を開いたときに読み込む。
+行のハイライトと git-gutter は画像の表示を乱すので、PDF のバッファでは使わない。
+#+begin_src emacs-lisp
+(pdf-loader-install t)
+
+(with-eval-after-load 'pdf-view
+  (setopt pdf-view-display-size 'fit-page))
+
+(add-hook 'pdf-view-mode-hook
+          (lambda ()
+            (setq-local global-hl-line-mode nil)
+            (hl-line-mode -1)))
+
+(with-eval-after-load 'git-gutter
+  (add-to-list 'git-gutter:disabled-modes 'pdf-view-mode))
 #+end_src
 
 ** rsync-mode
