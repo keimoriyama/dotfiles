@@ -765,6 +765,10 @@ agenda のファイルを =fundamental-mode= で開いたバッファが残っ�
 =org-scan-tags= が "Cache must be active" で失敗するためだ。
 org-roam は =auto-mode-alist= を空にしてファイルを開いてから =org-mode= にするので、その間に中断されるとこうしたバッファが残ると考えられる。
 走査の前に、こうしたバッファを =org-mode= にし直す。
+
+=dashboard-insert-agenda= が使うマクロ =dashboard-insert-section= は、項目の一覧を作る式を展開先に何度も埋め込む。
+そのため、agenda の項目を 1 回挿入するだけで走査が 4 回走る。
+挿入の間は最初の結果を使い回し、走査を 1 回にする。
 #+begin_src emacs-lisp
 (setq dashboard-agenda-release-buffers t)
 
@@ -783,8 +787,16 @@ org-roam は =auto-mode-alist= を空にしてファイルを開いてから =or
     (kei/dashboard--repair-agenda-buffers)
     (funcall get-agenda)))
 
+(defun kei/dashboard--insert-agenda-once (insert-agenda list-size)
+  "agenda の走査を 1 回だけにして INSERT-AGENDA に LIST-SIZE を渡す。"
+  (let ((agenda (dashboard-agenda--sorted-agenda)))
+    (cl-letf (((symbol-function 'dashboard-agenda--sorted-agenda)
+               (lambda () agenda)))
+      (funcall insert-agenda list-size))))
+
 (with-eval-after-load 'dashboard-widgets
-  (advice-add 'dashboard-get-agenda :around #'kei/dashboard--get-project-agenda))
+  (advice-add 'dashboard-get-agenda :around #'kei/dashboard--get-project-agenda)
+  (advice-add 'dashboard-insert-agenda :around #'kei/dashboard--insert-agenda-once))
 (with-eval-after-load 'dashboard
   (require 'agent-usage-dashboard)
   (add-to-list 'dashboard-items '(agent-usage . 2) t))
