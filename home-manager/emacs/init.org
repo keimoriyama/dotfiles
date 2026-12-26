@@ -756,8 +756,34 @@ hydra の Toggle メニューから呼ぶ。autoload があるので設定は要
 最後に「Agent usage」の項目を置き、Claude と Codex の各枠で使える残りの割合と、枠がリセットされるまでの時間を出す。
 Claude の値は =claude-usage= の取得結果を使い、取得が終わるたびにこの項目だけを書き換える。
 Codex の値は rollout ファイルに残る直近の rate limit から読む。
+
+dashboard の agenda はプロジェクトのファイルだけから集める。
+=dashboard-agenda-release-buffers= は走査のたびに開いたバッファを閉じるので、journal まで含めると作り直すたびに百数十のファイルを開き直すことになり、数秒かかる。
+=C-c a= の agenda には journal も残す。
+
+agenda のファイルを =fundamental-mode= で開いたバッファが残っていると、 =org-scan-tags= が "Cache must be active" で失敗し、agenda が出なくなる。
+org-roam は =auto-mode-alist= を空にしてファイルを開いてから =org-mode= にするので、その間に中断されるとこうしたバッファが残ると考えられる。
+走査の前に、こうしたバッファを =org-mode= にし直す。
 #+begin_src emacs-lisp
 (setq dashboard-agenda-release-buffers t)
+
+(defun kei/dashboard--repair-agenda-buffers ()
+  "agenda のファイルを `org-mode' 以外で開いているバッファを `org-mode' にする。"
+  (dolist (file (org-agenda-files t))
+    (when-let* ((buffer (find-buffer-visiting file)))
+      (with-current-buffer buffer
+        (unless (derived-mode-p 'org-mode)
+          (org-mode))))))
+
+(defun kei/dashboard--get-project-agenda (get-agenda)
+  "プロジェクトのファイルだけを対象に GET-AGENDA を呼ぶ。"
+  (require 'org-agenda)
+  (let ((org-agenda-files (list org-prj-dir)))
+    (kei/dashboard--repair-agenda-buffers)
+    (funcall get-agenda)))
+
+(with-eval-after-load 'dashboard-widgets
+  (advice-add 'dashboard-get-agenda :around #'kei/dashboard--get-project-agenda))
 (with-eval-after-load 'dashboard
   (require 'agent-usage-dashboard)
   (add-to-list 'dashboard-items '(agent-usage . 2) t))
