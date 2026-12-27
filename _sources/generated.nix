@@ -4,8 +4,7 @@
   fetchurl,
   fetchFromGitHub,
   dockerTools,
-}:
-{
+}: {
   claude-usage-line = {
     pname = "claude-usage-line";
     version = "2.1.0";
