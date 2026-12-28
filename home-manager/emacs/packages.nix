@@ -48,6 +48,11 @@ in rec {
     version = "0.1.0";
     src = elispSource ./org-notion-sync;
   };
+  docudebug = epkgs.trivialBuild {
+    pname = "docudebug";
+    version = "0.1.0";
+    src = elispSource ./docudebug;
+  };
   # marimo.el と marimo-renderer.el は load-file-name と同じディレクトリから
   # 資源ファイルを探すので、.el と並べて配置する。
   marimo = epkgs.trivialBuild {

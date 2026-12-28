@@ -237,7 +237,7 @@ SIZE is the file size.  Local files are always allowed."
 **** exec-path-from-shell
 #+begin_src emacs-lisp
 (setopt exec-path-from-shell-variables '("PATH" "GOPATH" "JAVA_HOME" "SHELL" "TYPST_FONT_PATHS"
-                                         "SARASHINA_API_KEY" "WANDB_API_KEY"))
+                                         "SARASHINA_API_KEY" "LLMJP_API_KEY" "WANDB_API_KEY"))
 (exec-path-from-shell-initialize)
 #+end_src
 
@@ -1576,7 +1576,16 @@ embark-act からファイルターゲットに対しても呼び出せる。"
 
 ;; Enable cache busting, depending on if your server returns
 ;; sufficiently many candidates in the first place.
-(advice-add 'eglot-completion-at-point :around #'cape-wrap-buster)
+;; YaTeX のバッファでは、digestif と YaTeX の候補をまとめた補完関数の外側で
+;; buster をかける (後述の =kei/yatex-eglot-completion-at-point=)。
+;; cape-wrap-super は作成時の :exit-function を保持するので、内側の eglot だけを
+;; 作り直すと、新しい候補の textEdit を古い補完開始位置で適用して後ろの文字を消す。
+(defun kei/eglot-capf-buster (capf)
+  "YaTeX 以外のバッファで、eglot の補完関数 CAPF に cape-wrap-buster をかける。"
+  (if (derived-mode-p 'yatex-mode)
+      (funcall capf)
+    (cape-wrap-buster capf)))
+(advice-add 'eglot-completion-at-point :around #'kei/eglot-capf-buster)
 (with-eval-after-load 'eglot
   (when (require 'eglot-booster nil t)
     ;; Disable bytecode mode for eglot-booster to preserve proper UTF-8 encoding
@@ -1721,6 +1730,10 @@ digestif の候補は、YaTeX の補完表から作る候補 (後述の =kei/yat
 (add-hook 'yatex-mode-hook #'kei/yatex-eglot-ensure)
 
 (defun kei/yatex-eglot-completion-at-point ()
+  "digestif と YaTeX の補完表の候補をまとめ、入力が変わるたびに作り直す。"
+  (cape-wrap-buster #'kei/yatex--eglot-merged-capf))
+
+(defun kei/yatex--eglot-merged-capf ()
   "digestif の候補に、digestif にない YaTeX の補完表の候補を足す。"
   (let ((lsp (eglot-completion-at-point))
         (lsp-names nil))
@@ -2175,6 +2188,9 @@ JSON と JSON Lines (~.jsonl~) のファイルは ~jq~ で2スペースインデ
 (with-eval-after-load 'yatex
   (setopt YaTeX-inhibit-prefix-letter  t)
   (setopt tex-command  "platex -kanji=utf8")
+  ;; 子ファイルから組版するとき、親ファイルへの相対パスは子のディレクトリから作られるが、
+  ;; コマンドは親のディレクトリで実行されるため、絶対パスで渡す。
+  (setopt YaTeX-proc-feed-relative nil)
   (setopt YaTeX-dvi2-command-ext-alist
           '(("pdf-tools" . ".pdf")
             ("Skim" . ".pdf")))
@@ -2224,6 +2240,22 @@ Skim で開きたいときは、プレビューのコマンドを聞かれたと
 
 (with-eval-after-load 'yatexprc
   (advice-add 'YaTeX-preview :around #'kei/yatex-preview-with-pdf-tools))
+#+end_src
+
+**** タイプセットのログを表示しない
+YaTeX はタイプセットを始めるたびに =*YaTeX-typesetting*= をウィンドウに出す。
+YaTeX は表示したウィンドウをその後の処理でも使うので、表示そのものは止められない。
+そこで、タイプセットを始めたあとにウィンドウの配置を元に戻す。ログはバッファに残る。
+失敗したときは YaTeX がプロセスの終了時にログを出すので、そのまま表示される。
+ログを見たいときは =C-c '= (=YaTeX-prev-error=) か =M-x YaTeX-view-error= で開く。
+#+begin_src emacs-lisp
+(defun kei/yatex-typeset-quietly (orig &rest args)
+  "ORIG を ARGS で呼び、ログのバッファを出す前のウィンドウの配置に戻す。"
+  (save-window-excursion
+    (apply orig args)))
+
+(with-eval-after-load 'yatexprc
+  (advice-add 'YaTeX-typeset :around #'kei/yatex-typeset-quietly))
 #+end_src
 
 **** 見出しの色
@@ -2352,6 +2384,102 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
 #+begin_src emacs-lisp
 (add-hook 'yatex-mode-hook #'flyspell-mode)
 #+end_src
+*** textlint
+textlint の指摘を flymake で表示する。
+textlint は起動したディレクトリの設定ファイルしか読まないので、ファイルから上にたどって見つけた =.textlintrc*= のあるディレクトリで実行する。
+設定ファイルがないディレクトリのファイルでは何もしない。
+JavaScript の設定ファイル (=.textlintrc.js=) は読み込むとコードが実行されるので、JSON と YAML の設定ファイルがあるときだけ動かす。
+そのうえで、信頼していないファイルでも動くように =flymake-always-safe= を付ける。
+eglot は有効になるときに =flymake-diagnostic-functions= を自分のものだけにするので、eglot の後にも足し直す。
+#+begin_src emacs-lisp
+(defvar-local kei/textlint--proc nil)
+
+(defun kei/textlint-config-dir ()
+  "現在のファイルから上にたどって .textlintrc* のあるディレクトリを返す。"
+  (when buffer-file-name
+    (locate-dominating-file
+     buffer-file-name
+     (lambda (dir)
+       (directory-files dir nil "\\`\\.textlintrc\\(\\.json\\|\\.ya?ml\\)?\\'")))))
+
+(defun kei/textlint--position (loc)
+  "textlint の LOC (行は 1 始まり、列も 1 始まり) をバッファ位置にする。"
+  (save-excursion
+    (goto-char (point-min))
+    (forward-line (1- (gethash "line" loc)))
+    (min (+ (point) (1- (gethash "column" loc))) (line-end-position))))
+
+(defun kei/textlint-flymake (report-fn &rest _args)
+  "textlint の flymake バックエンド。"
+  (let ((dir (kei/textlint-config-dir)))
+    (if (not (and dir (executable-find "textlint")))
+        (funcall report-fn nil)
+      (when (process-live-p kei/textlint--proc)
+        (kill-process kei/textlint--proc))
+      (let* ((source (current-buffer))
+             (default-directory dir)
+             (proc
+              (make-process
+               :name "textlint-flymake"
+               :noquery t
+               :connection-type 'pipe
+               :coding 'utf-8-unix
+               :buffer (generate-new-buffer " *textlint-flymake*")
+               :command (list "textlint" "--format" "json" "--stdin"
+                              "--stdin-filename" buffer-file-name)
+               :sentinel
+               (lambda (p _event)
+                 (when (memq (process-status p) '(exit signal))
+                   (unwind-protect
+                       (if (not (eq p (buffer-local-value 'kei/textlint--proc source)))
+                           (flymake-log :warning "古い textlint の結果を捨てる")
+                         (condition-case err
+                             (let* ((result (with-current-buffer (process-buffer p)
+                                              (goto-char (point-min))
+                                              (json-parse-buffer)))
+                                    (messages (and (> (length result) 0)
+                                                   (gethash "messages" (aref result 0)))))
+                               (with-current-buffer source
+                                 (funcall
+                                  report-fn
+                                  (mapcar
+                                   (lambda (m)
+                                     (let* ((loc (gethash "loc" m))
+                                            (beg (kei/textlint--position (gethash "start" loc)))
+                                            (end (kei/textlint--position (gethash "end" loc))))
+                                       (when (<= end beg)
+                                         (setq end (min (point-max) (1+ beg))))
+                                       (flymake-make-diagnostic
+                                        source beg end
+                                        (pcase (gethash "severity" m)
+                                          (2 :error) (1 :warning) (_ :note))
+                                        (format "%s [%s]" (gethash "message" m)
+                                                (gethash "ruleId" m)))))
+                                   messages))))
+                           (error
+                            (funcall report-fn :panic
+                                     :explanation (error-message-string err)))))
+                     (kill-buffer (process-buffer p))))))))
+        (setq kei/textlint--proc proc)
+        (save-restriction
+          (widen)
+          (process-send-region proc (point-min) (point-max)))
+        (process-send-eof proc)))))
+
+(put 'kei/textlint-flymake 'flymake-always-safe t)
+
+(defun kei/textlint-flymake-setup ()
+  "設定ファイルのあるディレクトリのファイルで textlint を flymake に足す。"
+  (when (kei/textlint-config-dir)
+    (add-hook 'flymake-diagnostic-functions #'kei/textlint-flymake nil t)
+    (flymake-mode 1)))
+
+(add-hook 'yatex-mode-hook #'kei/textlint-flymake-setup)
+(add-hook 'eglot-managed-mode-hook
+          (lambda ()
+            (when (derived-mode-p 'yatex-mode)
+              (kei/textlint-flymake-setup))))
+#+end_src
 *** reftex
 #+begin_src emacs-lisp
 (add-hook 'yatex-mode-hook #'reftex-mode)
@@ -2412,6 +2540,7 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
 #+begin_src emacs-lisp
 (keymap-global-set "C-c C-a" #'agent-shell-new-shell)
 (autoload 'my-agent-shell-sarashina-start "agent-shell-sarashina" nil t)
+(autoload 'my-agent-shell-llmjp-start "agent-shell-llmjp" nil t)
 (autoload 'my-agent-shell-fix-region "agent-shell-fix-region" nil t)
 
 (with-eval-after-load 'agent-shell
@@ -2438,15 +2567,20 @@ overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
   (require 'agent-shell-tool-output-limit)
   (my-agent-shell-tool-output-limit-setup)
 
-  ;; エージェントの選択肢は Claude Code、Codex、OpenCode、Sarashina だけにする。
-  ;; Sarashina は OpenCode 経由で対話するエージェント。ツールはすべて拒否し、
-  ;; 会話だけにする。API キーは環境変数 SARASHINA_API_KEY から読む。
+  ;; エージェントの選択肢は Claude Code、Codex、OpenCode、Sarashina、LLM-jp だけにする。
+  ;; Sarashina は OpenCode 経由で対話するエージェント。ファイルの読み取りと検索は
+  ;; 確認なしで使わせ、編集、シェル、Web 取得、作業ディレクトリ外へのアクセスは
+  ;; その都度確認する。API キーは環境変数 SARASHINA_API_KEY から読む。
+  ;; LLM-jp は通常の OpenCode を、LLM-jp Playground のモデルで起動する。
+  ;; API キーは環境変数 LLMJP_API_KEY から読む。
   (require 'agent-shell-sarashina)
+  (require 'agent-shell-llmjp)
   (setopt agent-shell-agent-configs
           (list #'agent-shell-anthropic-make-claude-code-config
                 #'agent-shell-openai-make-codex-config
                 #'agent-shell-opencode-make-agent-config
-                #'my-agent-shell-sarashina-make-agent-config))
+                #'my-agent-shell-sarashina-make-agent-config
+                #'my-agent-shell-llmjp-make-agent-config))
 
   ;; cmd+enter (M-RET) で送信し、RET は改行にする。既定で M-RET にあった
   ;; override 送信 (busy 中に queue と steer を入れ替える) は C-M-RET に移す。

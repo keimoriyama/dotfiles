@@ -5,8 +5,10 @@
 ;; Adds a "Sarashina" agent to agent-shell.  agent-shell only speaks ACP, so
 ;; the requests go through `opencode acp', started with a dedicated config
 ;; file that registers the Sarashina API as an OpenAI-compatible provider and
-;; leaves a single tool-less "chat" agent.  The project's and the global
-;; OpenCode/Claude Code setup are kept out so the session stays a plain chat.
+;; leaves a single "chat" agent.  The agent may read and search files freely
+;; and asks before editing, running commands, fetching URLs or leaving the
+;; working directory.  The project's and the global OpenCode/Claude Code
+;; setup are kept out so only this config decides what the agent can do.
 
 (require 'agent-shell)
 (require 'agent-shell-opencode)

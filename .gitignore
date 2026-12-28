@@ -32,3 +32,4 @@ Brewfile.lock.json
 /.agent-shell/
 .claude
 .webui_secret_key
+*.pdf

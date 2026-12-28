@@ -9,6 +9,24 @@
       "~/.agents/skills/**": "allow"
     }
   },
+  "provider": {
+    "llmjp": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "LLM-jp Playground",
+      "options": {
+        "baseURL": "https://llm-jp-playground.apps.llmc.nii.ac.jp/api",
+        "apiKey": "{env:LLMJP_API_KEY}"
+      },
+      "models": {
+        "llm-jp-4.2-8b-thinking": {
+          "name": "LLM-jp-4.2 8B thinking",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": { "context": 65536, "output": 8192 }
+        }
+      }
+    }
+  },
   "mcp": {
     "textlint": {
       "type": "local",

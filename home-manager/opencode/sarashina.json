@@ -12,7 +12,7 @@
       "models": {
         "sarashina3.2-mini-thinking": {
           "name": "Sarashina3.2 mini thinking",
-          "tool_call": false,
+          "tool_call": true,
           "reasoning": true,
           "limit": { "context": 128000, "output": 8000 }
         }
@@ -25,16 +25,31 @@
   "agent": {
     "chat": {
       "mode": "primary",
-      "description": "ツールを使わない Sarashina との対話",
-      "prompt": "あなたは日本語で丁寧に応答するアシスタントです。ファイルの読み書きやコマンドの実行はできません。質問には会話の中だけで答えてください。",
-      "permission": "deny"
+      "description": "ファイルの読み取りや検索のツールを使える Sarashina との対話",
+      "prompt": "あなたは日本語で丁寧に応答するアシスタントです。ファイルの内容や構成が関わる質問では、推測で答えずにファイルの読み取りや検索のツールで確かめてから答えてください。ファイルの編集やコマンドの実行は、ユーザーに求められたときだけ行ってください。"
     },
     "build": { "disable": true },
     "plan": { "disable": true },
     "general": { "disable": true },
     "explore": { "disable": true }
   },
-  "permission": "deny",
+  "permission": {
+    "*": "deny",
+    "read": {
+      "*": "allow",
+      "*.env": "ask",
+      "*.env.*": "ask",
+      "*.env.example": "allow"
+    },
+    "glob": "allow",
+    "grep": "allow",
+    "list": "allow",
+    "todowrite": "allow",
+    "edit": "ask",
+    "bash": "ask",
+    "webfetch": "ask",
+    "external_directory": "ask"
+  },
   "instructions": [],
   "mcp": {},
   "lsp": false,
