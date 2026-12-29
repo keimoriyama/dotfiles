@@ -2480,6 +2480,130 @@ eglot は有効になるときに =flymake-diagnostic-functions= を自分のも
             (when (derived-mode-p 'yatex-mode)
               (kei/textlint-flymake-setup))))
 #+end_src
+*** bibcheck
+引用している文献が実在するかを =bibcheck= で調べ、問題のある引用キーに flymake で印を付ける。
+編集中は取得済みの結果だけで判定し、通信は保存したときだけ行う。ファイルを開いただけでは通信しない。
+=.bib= のバッファには何も出さない。=.bib= を直した結果は、次に =.tex= を編集か保存したときに反映する。
+textlint と同じく、eglot の後にも足し直す。
+#+begin_src emacs-lisp
+(defvar-local kei/bibcheck--proc nil)
+(defvar-local kei/bibcheck--fetch-proc nil)
+(defvar-local kei/bibcheck--fetch-again nil
+  "通信中に保存されたので、終わったらもう一度調べるか。")
+
+(defun kei/bibcheck--position (line column)
+  "LINE と COLUMN (どちらも 1 始まり) をバッファ位置にする。"
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char (point-min))
+      (forward-line (1- line))
+      (min (+ (point) (1- column)) (line-end-position)))))
+
+(defun kei/bibcheck--diagnostic (source item)
+  "bibcheck の指摘 ITEM を SOURCE の flymake の診断にする。"
+  (let ((bib (gethash "bibTitle" item))
+        (found (gethash "foundTitle" item))
+        (rule (gethash "rule" item)))
+    (flymake-make-diagnostic
+     source
+     (kei/bibcheck--position (gethash "line" item) (gethash "column" item))
+     (kei/bibcheck--position (gethash "endLine" item) (gethash "endColumn" item))
+     (pcase (gethash "severity" item)
+       ("error" :error) ("warning" :warning) (_ :note))
+     (concat (format "%s: %s [%s]" (gethash "key" item) (gethash "message" item) rule)
+             (when (and (stringp found) (string-suffix-p "-mismatch" rule))
+               (format "\n  bib: %s\n  web: %s" bib found))
+             (when (stringp (gethash "bibFile" item))
+               (format " (%s:%d)"
+                       (file-name-nondirectory (gethash "bibFile" item))
+                       (gethash "bibLine" item)))))))
+
+(defun kei/bibcheck-flymake (report-fn &rest _args)
+  "bibcheck の flymake バックエンド。通信はしない。"
+  (if (not (executable-find "bibcheck"))
+      (funcall report-fn nil)
+    (when (process-live-p kei/bibcheck--proc)
+      (kill-process kei/bibcheck--proc))
+    (let* ((source (current-buffer))
+           (proc
+            (make-process
+             :name "bibcheck-flymake"
+             :noquery t
+             :connection-type 'pipe
+             :coding 'utf-8-unix
+             :buffer (generate-new-buffer " *bibcheck-flymake*")
+             :stderr (get-buffer-create " *bibcheck-stderr*")
+             :command (list "bibcheck" "--offline" "--format" "json"
+                            "--stdin" "--stdin-filename" buffer-file-name)
+             :sentinel
+             (lambda (p _event)
+               (when (memq (process-status p) '(exit signal))
+                 (unwind-protect
+                     (when (and (buffer-live-p source)
+                                (eq p (buffer-local-value 'kei/bibcheck--proc source)))
+                       (condition-case err
+                           (let ((items (and (memq (process-exit-status p) '(0 1))
+                                             (with-current-buffer (process-buffer p)
+                                               (goto-char (point-min))
+                                               (json-parse-buffer)))))
+                             (with-current-buffer source
+                               (funcall report-fn
+                                        (mapcar (lambda (item)
+                                                  (kei/bibcheck--diagnostic source item))
+                                                items))))
+                         (error
+                          (funcall report-fn :panic
+                                   :explanation (error-message-string err)))))
+                   (kill-buffer (process-buffer p))))))))
+      (setq kei/bibcheck--proc proc)
+      (save-restriction
+        (widen)
+        (process-send-region proc (point-min) (point-max)))
+      (process-send-eof proc))))
+
+(put 'kei/bibcheck-flymake 'flymake-always-safe t)
+
+(defun kei/bibcheck-fetch ()
+  "保存したファイルの引用文献を調べ、終わったら flymake の表示を更新する。"
+  (cond
+   ((not (executable-find "bibcheck")))
+   ((process-live-p kei/bibcheck--fetch-proc)
+    (setq kei/bibcheck--fetch-again t))
+   (t
+    (let ((source (current-buffer)))
+      (setq kei/bibcheck--fetch-again nil)
+      (setq kei/bibcheck--fetch-proc
+            (make-process
+             :name "bibcheck-fetch"
+             :noquery t
+             :connection-type 'pipe
+             :buffer nil
+             :command (list "bibcheck" "--no-follow" "--format" "json" buffer-file-name)
+             :sentinel
+             (lambda (p _event)
+               (when (and (eq (process-status p) 'exit) (buffer-live-p source))
+                 (with-current-buffer source
+                   (when flymake-mode
+                     (flymake-start))
+                   (when kei/bibcheck--fetch-again
+                     (kei/bibcheck-fetch)))))))))))
+
+(defun kei/bibcheck-setup ()
+  "`.tex' のバッファで bibcheck を flymake に足す。"
+  (when (and buffer-file-name
+             (string-suffix-p ".tex" buffer-file-name)
+             (not (file-remote-p buffer-file-name)))
+    (add-hook 'flymake-diagnostic-functions #'kei/bibcheck-flymake nil t)
+    (add-hook 'after-save-hook #'kei/bibcheck-fetch nil t)
+    (flymake-mode 1)))
+
+(add-hook 'yatex-mode-hook #'kei/bibcheck-setup)
+(add-hook 'eglot-managed-mode-hook
+          (lambda ()
+            (when (derived-mode-p 'yatex-mode)
+              (kei/bibcheck-setup))))
+#+end_src
 *** reftex
 #+begin_src emacs-lisp
 (add-hook 'yatex-mode-hook #'reftex-mode)

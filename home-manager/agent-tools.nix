@@ -17,5 +17,7 @@ in {
     (pkgs.callPackage ./claude-usage-line {inherit sources;})
     # Sarashina API を使う翻訳・日本語推敲 CLI。
     (pkgs.callPackage ./sarashina-translate {})
+    # LaTeX 原稿で引用している文献の実在を確かめる linter。
+    (pkgs.callPackage ./bibcheck {})
   ];
 }

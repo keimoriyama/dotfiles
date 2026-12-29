@@ -39,7 +39,6 @@ in
     packages.emacs-egui
     packages.kei-lisp
     packages.org-notion-sync
-    packages.docudebug
     packages.marimo
     pdf-tools
 

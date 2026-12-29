@@ -2,6 +2,7 @@
 
 ## macOS (nix-darwin)
 
+
 ### Configurations
 
 ユーザー名ごとに darwin 構成を用意しています。ホストモジュール (`hosts/darwin/`) は共通で、`username` だけが異なります。
