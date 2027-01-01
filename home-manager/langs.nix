@@ -17,7 +17,6 @@
     typst
     texliveFull
     ghc
-    auctex
     perl
 
     # frameworks & tools
@@ -28,11 +27,9 @@
     ruff
     ty
     yaml-language-server
-    stylua
     haskell-language-server
     docker-language-server
     nixd
-    cspell
 
     # formatter & linter
     alejandra

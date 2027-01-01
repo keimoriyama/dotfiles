@@ -9,6 +9,8 @@
 ;;
 ;; Each window is the spent share of its quota, an optional detail such as
 ;; the spend behind that share, and how long until the window resets.
+;; A window past its reset shows no share: the figure belongs to the
+;; quota that has already been renewed.
 ;; Callers embedding the result through `:eval' must double its percent
 ;; signs; those going through symbol indirection must not.
 
@@ -16,13 +18,22 @@
 
 (require 'subr-x)
 
+(defun agent-usage-format--seconds (reset)
+  "Return the epoch time RESET in seconds, or nil when it is not a number."
+  (when (numberp reset)
+    ;; Some providers report milliseconds.
+    (if (> reset 100000000000) (/ reset 1000.0) reset)))
+
+(defun agent-usage-format-expired-p (window now)
+  "Return non-nil when WINDOW has reset by NOW, so its share is outdated."
+  (when-let* ((reset (agent-usage-format--seconds (plist-get window :reset))))
+    (<= reset now)))
+
 (defun agent-usage-format--countdown (reset now)
   "Return how long until RESET, relative to NOW.
 Two units, so a window reports the time it has actually got left
 rather than a figure rounded up into its own label."
-  (let* ((seconds (when (numberp reset)
-                    ;; Some providers report milliseconds.
-                    (if (> reset 100000000000) (/ reset 1000.0) reset)))
+  (let* ((seconds (agent-usage-format--seconds reset))
          (remaining (when seconds (- seconds now))))
     (cond
      ((not remaining) "-")
@@ -48,7 +59,8 @@ figure carries more than its share does."
        (string-join
         (mapcar
          (lambda (window)
-           (let* ((used (plist-get window :used))
+           (let* ((expired (agent-usage-format-expired-p window now))
+                  (used (unless expired (plist-get window :used)))
                   (face (cond ((and used (>= used 90)) 'error)
                               ((and used (>= used 70)) 'warning)
                               (t 'success))))
@@ -57,8 +69,10 @@ figure carries more than its share does."
                      (propertize (if used (format "%d%%" used) "--%")
                                  'face face)
                      (or (plist-get window :detail) "")
-                     (agent-usage-format--countdown
-                      (plist-get window :reset) now))))
+                     (if expired
+                         "reset"
+                       (agent-usage-format--countdown
+                        (plist-get window :reset) now)))))
          windows)
         " · ")
        "]"))))

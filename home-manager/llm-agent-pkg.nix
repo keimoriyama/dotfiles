@@ -72,7 +72,6 @@ in {
         then opencodeWithMcp
         else opencode
       )
-      pi
     ]
     # 業務用マシンでは codex 系を入れない。
     ++ lib.optionals (!isWork) ([codex-acp] ++ lib.optional isDarwin pkgs.chatgpt);

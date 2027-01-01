@@ -78,6 +78,21 @@ class ConfigurationTest(unittest.TestCase):
 
         self.assertIn(f"nix run {locked_input} -- switch", script)
 
+    def test_macskk_is_installed_on_darwin(self) -> None:
+        for name in ("my-config", "work-config"):
+            with self.subTest(configuration=name):
+                script = nix_eval(
+                    f"{FLAKE}.darwinConfigurations.{name}.config.system.activationScripts.extraActivation.text"
+                )
+                self.assertRegex(
+                    script,
+                    r'macskkPkg="/nix/store/[^/]+-macSKK-[0-9.]+\.pkg"',
+                )
+                self.assertIn(
+                    '/usr/sbin/installer -pkg "$macskkPkg" -target /', script
+                )
+                self.assertNotIn("azooKey", script)
+
 
 if __name__ == "__main__":
     unittest.main()

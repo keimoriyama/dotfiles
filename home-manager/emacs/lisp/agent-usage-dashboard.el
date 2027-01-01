@@ -9,7 +9,8 @@
 ;;         Claude  5h 残り 68% (4h7m) · 7d 残り 53% (2d3h)
 ;;         Codex   5h 残り 90% (2h1m) · 7d 残り 81% (5d2h)
 ;;
-;; The figure in parentheses is the time until the window resets.
+;; The figure in parentheses is the time until the window resets.  A
+;; window already past its reset reads "リセット済み" instead of a share.
 ;; Claude's windows come from `claude-usage', Codex's from its rollout
 ;; files.  The section is redrawn in place whenever `claude-usage'
 ;; finishes a fetch, so the rest of the dashboard is not rebuilt.
@@ -39,12 +40,15 @@
          (face (cond ((and used (>= used 90)) 'error)
                      ((and used (>= used 70)) 'warning)
                      (t 'success))))
-    (format "%s 残り %s%s (%s)"
-            (plist-get window :label)
-            (propertize (if used (format "%d%%" (max 0 (- 100 used))) "--%")
-                        'face face)
-            (or (plist-get window :detail) "")
-            (agent-usage-format--countdown (plist-get window :reset) now))))
+    (if (agent-usage-format-expired-p window now)
+        (format "%s %s" (plist-get window :label)
+                (propertize "リセット済み" 'face 'shadow))
+      (format "%s 残り %s%s (%s)"
+              (plist-get window :label)
+              (propertize (if used (format "%d%%" (max 0 (- 100 used))) "--%")
+                          'face face)
+              (or (plist-get window :detail) "")
+              (agent-usage-format--countdown (plist-get window :reset) now)))))
 
 (defun agent-usage-dashboard--format-line (label windows fallback &optional now)
   "Return the line for agent LABEL showing WINDOWS relative to NOW.

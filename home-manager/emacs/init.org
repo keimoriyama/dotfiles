@@ -1766,11 +1766,6 @@ digestif の候補は、YaTeX の補完表から作る候補 (後述の =kei/yat
                                   completion-at-point-functions)))))
 (add-hook 'eglot-managed-mode-hook #'kei/yatex-merge-eglot-capf)
 #+end_src
-** highlight-indent-guides
-#+begin_src emacs-lisp
-;; (require 'highlight-indent-guides)
-;; (add-hook 'prog-mode-hook #'highlight-indent-guides-mode)
-#+end_src
 * プログラミング言語
 ** Treesitter
 *** parser config
@@ -2063,11 +2058,6 @@ JSON と JSON Lines (~.jsonl~) のファイルは ~jq~ で2スペースインデ
 (add-hook 'yaml-ts-mode-hook #'view-mode)
 #+end_src
 
-*** fish-mode
-#+begin_src emacs-lisp
-(add-to-list 'auto-mode-alist '("\\.fish" . fish-mode))
-#+end_src
-
 *** haskell-mode
 #+begin_src emacs-lisp
 (add-to-list 'auto-mode-alist '("\\.hs$" . haskell-mode))
@@ -2192,8 +2182,7 @@ JSON と JSON Lines (~.jsonl~) のファイルは ~jq~ で2スペースインデ
   ;; コマンドは親のディレクトリで実行されるため、絶対パスで渡す。
   (setopt YaTeX-proc-feed-relative nil)
   (setopt YaTeX-dvi2-command-ext-alist
-          '(("pdf-tools" . ".pdf")
-            ("Skim" . ".pdf")))
+          '(("pdf-tools" . ".pdf")))
   (setopt dvi2-command "pdf-tools")
   (setopt tex-pdfview-command "pdf-tools")
   (major-mode-hydra-define yatex-mode
@@ -2211,7 +2200,6 @@ JSON と JSON Lines (~.jsonl~) のファイルは ~jq~ で2スペースインデ
 YaTeX のプレビュー (=C-c C-t p=) は、既定のコマンドを =pdf-tools= にしている。
 このときは外部コマンドを起動せず、PDF を pdf-tools で別ウィンドウに表示する。
 すでに開いている PDF は読み直す。
-Skim で開きたいときは、プレビューのコマンドを聞かれたところで =open -a Skim= と入力する。
 #+begin_src emacs-lisp
 (defun kei/yatex-preview-with-pdf-tools (orig command file &rest args)
   "COMMAND が pdf-tools なら、FILE を Emacs の pdf-view-mode で開く。
@@ -2897,8 +2885,7 @@ acp.el の file handler に任せ、リモートのトランスクリプトは�
    ("Basic"
     (("v" view-mode "view mode" :toggle t)
      ("b" beacon-mode "beacon" :toggle t)
-     ("o" olivetti-mode "olivetti" :toggle t)
-     ("i" highlight-indent-guides-mode "indent guide" :toggle t))))
+     ("o" olivetti-mode "olivetti" :toggle t))))
 (keymap-global-set "M-t" #'hydra-toggle2/body)
 (keymap-global-set "M-\'" #'major-mode-hydra)
 #+end_src

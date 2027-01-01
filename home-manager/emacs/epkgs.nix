@@ -76,7 +76,6 @@ in
     git-modes
     ssh-config-mode
 
-    fish-mode
     haskell-mode
     web-mode
 
@@ -90,7 +89,6 @@ in
     packages.eglot-x
     eglot-booster
     flycheck
-    highlight-indent-guides
     flycheck-rust
 
     # org

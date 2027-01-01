@@ -316,6 +316,12 @@ Signal an error on malformed input."
   (force-mode-line-update t)
   (run-hooks 'claude-usage-update-hook))
 
+(defun claude-usage--known-share (used reset)
+  "Return USED, or nil when it stands for a window the CLI has no data on.
+The CLI prints a missing window as zero percent with a null RESET."
+  (unless (and (eql used 0) (not (numberp reset)))
+    used))
+
 (defun claude-usage-windows (&optional state)
   "Return the usage windows worth showing for STATE.
 STATE defaults to the latest known usage.  Each window is a plist in
@@ -323,6 +329,8 @@ STATE defaults to the latest known usage.  Each window is a plist in
   (let* ((state (or state claude-usage--state))
          (five-hour (plist-get state :five-hour))
          (seven-day (plist-get state :seven-day))
+         (five-hour-reset (plist-get state :five-hour-reset))
+         (seven-day-reset (plist-get state :seven-day-reset))
          (org (plist-get state :org)))
     (cond
      ;; A contract billed against a spending limit leaves the time
@@ -336,10 +344,12 @@ STATE defaults to the latest known usage.  Each window is a plist in
      ((plist-get state :enterprise)
       (list (list :label "Org" :used nil :reset :null)))
      ((and five-hour seven-day)
-      (list (list :label "5h" :used five-hour
-                  :reset (plist-get state :five-hour-reset))
-            (list :label "7d" :used seven-day
-                  :reset (plist-get state :seven-day-reset)))))))
+      (list (list :label "5h"
+                  :used (claude-usage--known-share five-hour five-hour-reset)
+                  :reset five-hour-reset)
+            (list :label "7d"
+                  :used (claude-usage--known-share seven-day seven-day-reset)
+                  :reset seven-day-reset))))))
 
 (defun claude-usage--format-mode-line (state &optional now)
   "Return the mode-line text for STATE relative to NOW.
