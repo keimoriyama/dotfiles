@@ -129,11 +129,6 @@ in rec {
       epkgs.acp
     ];
   };
-  arto = epkgs.melpaBuild {
-    pname = "arto";
-    src = sources.emcas-arto.src;
-    version = "0.0.1";
-  };
   rsync-mode = epkgs.melpaBuild {
     pname = "rsync-mode";
     src = ./rsync-mode;

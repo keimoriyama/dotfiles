@@ -20,29 +20,6 @@
         "type": "github"
       }
     },
-    "arto": {
-      "inputs": {
-        "crane": "crane",
-        "nix-github-release": "nix-github-release",
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "rust-overlay": "rust-overlay"
-      },
-      "locked": {
-        "lastModified": 1798377629,
-        "narHash": "sha256-Sm20/3UIEmSAMQJ82yVDUjNzSxIxiyC1VzhhanWpuQQ=",
-        "owner": "arto-app",
-        "repo": "Arto",
-        "rev": "74ff3e46b0bf4cf3d5ebb988a826f8b37adc1e4e",
-        "type": "github"
-      },
-      "original": {
-        "owner": "arto-app",
-        "repo": "Arto",
-        "type": "github"
-      }
-    },
     "brew-api": {
       "flake": false,
       "locked": {
@@ -135,21 +112,6 @@
       "original": {
         "owner": "lambdalisue",
         "repo": "cclens",
-        "type": "github"
-      }
-    },
-    "crane": {
-      "locked": {
-        "lastModified": 1797626930,
-        "narHash": "sha256-nyuiKlVSUR0uSPxoChkjRiOyr9zib9OAqIDFeCLYntU=",
-        "owner": "ipetkov",
-        "repo": "crane",
-        "rev": "d34be037e76a38deabf3b0e5605781e667f806f0",
-        "type": "github"
-      },
-      "original": {
-        "owner": "ipetkov",
-        "repo": "crane",
         "type": "github"
       }
     },
@@ -424,28 +386,6 @@
         "type": "github"
       }
     },
-    "nix-github-release": {
-      "inputs": {
-        "nixpkgs": [
-          "arto",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1792229108,
-        "narHash": "sha256-b/qstrahkUL3srof00dgB1fyzhI47Mx2KjowkV2/TmE=",
-        "owner": "lambdalisue",
-        "repo": "nix-github-release",
-        "rev": "e844b6e7523cf03de4f9ce50d5f70837b4ebd57f",
-        "type": "github"
-      },
-      "original": {
-        "owner": "lambdalisue",
-        "ref": "v0.1.0",
-        "repo": "nix-github-release",
-        "type": "github"
-      }
-    },
     "nix-github-release_2": {
       "inputs": {
         "nixpkgs": [
@@ -570,7 +510,6 @@
     "root": {
       "inputs": {
         "agent-skills-nix": "agent-skills-nix",
-        "arto": "arto",
         "brew-api": "brew-api",
         "brew-nix": "brew-nix",
         "cclens": "cclens",
@@ -585,28 +524,6 @@
         "nixos-wsl": "nixos-wsl",
         "nixpkgs": "nixpkgs_2",
         "org-babel": "org-babel"
-      }
-    },
-    "rust-overlay": {
-      "inputs": {
-        "nixpkgs": [
-          "arto",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797842411,
-        "narHash": "sha256-8nGcDiriZBI7ROvf+UuLGXMeDtNvRxAADfAHt90TKMo=",
-        "ref": "refs/heads/master",
-        "rev": "eb3ba250edb172dd250eb0665c8e46b39f6a7e8d",
-        "shallow": true,
-        "type": "git",
-        "url": "https://github.com/oxalica/rust-overlay"
-      },
-      "original": {
-        "shallow": true,
-        "type": "git",
-        "url": "https://github.com/oxalica/rust-overlay"
       }
     },
     "rust-overlay_2": {

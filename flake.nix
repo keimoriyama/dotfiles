@@ -36,11 +36,6 @@
       url = "github:Kyure-A/agent-skills-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # Markdown ビューア。上流 flake でソースからビルドする。
-    arto = {
-      url = "github:arto-app/Arto";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     mole = {
       url = "github:tw93/mole/main";
       inputs.nixpkgs.follows = "nixpkgs";

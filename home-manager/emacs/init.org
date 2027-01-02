@@ -587,6 +587,46 @@ TRAMP のパスでは /ssh: などのメソッドを除き、host:/path の形�
   (add-to-list 'embark-post-action-hooks
                '(my/embark-rename-file embark--restart)))
 
+;; ffap は存在を確認できないパスを、実在する親ディレクトリまで縮めて返す。
+;; SSH 先にしかないパスはローカルで確認できず、親のパスがコピーされてしまう。
+(defun kei/embark--restore-shortened-path (file)
+  "ffap が返した FILE がポイント位置のパスの祖先なら、元のパスを返す。
+それ以外は FILE をそのまま返す。"
+  (if (or (null file) (ffap-url-p file))
+      file
+    (let* ((text (ffap-string-at-point))
+           (name (if (string-match ":[0-9]" text)
+                     (substring text 0 (match-beginning 0))
+                   text))
+           (full (if (and (file-name-absolute-p name)
+                          (not (file-remote-p name)))
+                     (concat (file-remote-p default-directory) name)
+                   (expand-file-name name)))
+           (found-dir (file-name-as-directory
+                       (file-local-name (expand-file-name file))))
+           (full-dir (file-name-as-directory
+                      (file-local-name (expand-file-name full)))))
+      (if (and (string-prefix-p found-dir full-dir)
+               (not (string= found-dir full-dir)))
+          full
+        file))))
+
+(defvar ffap-prefer-remote-file)
+(defun kei/embark--guess-exact-file (orig &rest args)
+  "ORIG を ARGS で呼び、推測したパスが親ディレクトリに縮まないようにする。
+リモートのバッファでは、絶対パスも接続先のものとして調べる。"
+  (require 'ffap)
+  (let ((ffap-prefer-remote-file t)
+        (guess (symbol-function 'ffap-file-at-point)))
+    (cl-letf (((symbol-function 'ffap-file-at-point)
+               (lambda ()
+                 (kei/embark--restore-shortened-path (funcall guess)))))
+      (apply orig args))))
+
+(with-eval-after-load 'embark
+  (advice-add 'embark-target-guess-file-at-point
+              :around #'kei/embark--guess-exact-file))
+
 (defun embark-which-key-indicator ()
   "An embark indicator that displays keymaps using which-key.
 The which-key help message will show the type and value of the
@@ -1396,6 +1436,20 @@ SPEC is:
                                           (:tangle . "no"))))
 (with-eval-after-load 'ob-lisp
   (defalias 'org-babel-execute:common-lisp 'org-babel-execute:lisp))
+
+;; diff ブロックを C-c C-c で :dir のディレクトリに適用する
+(defun org-babel-execute:diff (body _params)
+  "Apply the patch BODY in `default-directory'.
+Nothing is changed when a dry run fails."
+  (let (output)
+    (dolist (args '(("--dry-run") nil) output)
+      (with-temp-buffer
+        (insert body "\n")
+        (let ((status (apply #'call-process-region (point-min) (point-max)
+                             "patch" t t nil "-p1" "-N" args)))
+          (setq output (buffer-string))
+          (unless (eq status 0)
+            (user-error "patch failed: %s" output)))))))
 #+end_src
 
 **** org-super-agenda
@@ -2040,6 +2094,17 @@ JSON と JSON Lines (~.jsonl~) のファイルは ~jq~ で2スペースインデ
 (add-hook 'nix-mode-hook #'nix-alejandra-format-on-save-mode)
 #+end_src
 
+*** markdown-mode
+ファイルを開いたときは読み取り専用の view-mode にする。編集するときは =e= で抜ける。
+eldoc などが作る、ファイルを持たない Markdown バッファは対象にしない。
+#+begin_src emacs-lisp
+(defun kei/markdown-view-mode ()
+  "Open file-visiting Markdown buffers in `view-mode'."
+  (when buffer-file-name
+    (view-mode 1)))
+(add-hook 'markdown-mode-hook #'kei/markdown-view-mode)
+#+end_src
+
 *** toml-ts-mode
 #+begin_src emacs-lisp
 (add-to-list 'auto-mode-alist '("\\.toml$" . toml-ts-mode))
@@ -2331,41 +2396,6 @@ cape-tex は =\alpha= を Unicode の α に置き換えるので、TeX ファ�
                     (remq #'cape-tex
                           (default-value 'completion-at-point-functions)))))
 (add-hook 'yatex-mode-hook #'kei/yatex-setup-capf)
-#+end_src
-
-*** overleaf
-overleaf.com のログインには reCAPTCHA があり、Emacs からはログインできない。
-ブラウザの開発者ツールで Cookie ヘッダ (=overleaf_session2=...=) をコピーし、
-~M-x kei/overleaf-set-cookie~ で保存する。
-#+begin_src emacs-lisp
-(defconst kei/overleaf-cookie-file (locate-user-emacs-file "overleaf-cookies")
-  "overleaf.el のセッション Cookie を保存するファイル。")
-
-(with-eval-after-load 'overleaf
-  (setq overleaf-save-cookies
-        (lambda (cookies)
-          (with-file-modes #o600
-            (with-temp-file kei/overleaf-cookie-file
-              (insert cookies)))))
-  (setq overleaf-cookies (overleaf-read-cookies-from-file kei/overleaf-cookie-file)))
-
-(defun kei/overleaf-set-cookie (cookie)
-  "ブラウザからコピーした Overleaf の COOKIE ヘッダ値を保存する。
-overleaf_session2 の値だけを渡した場合は Cookie 名を補う。"
-  (interactive (list (read-passwd "Overleaf Cookie (overleaf_session2=... または値のみ): ")))
-  (require 'overleaf)
-  (let* ((cookie (string-trim cookie))
-         (header (if (string-search "=" cookie)
-                     cookie
-                   (concat "overleaf_session2=" cookie))))
-    (funcall overleaf-save-cookies
-             (prin1-to-string `(("overleaf.com" ,header nil)))))
-  (setq overleaf--current-cookies nil)
-  (message "Overleaf の Cookie を保存しました"))
-
-(autoload 'overleaf-command-map "overleaf" nil nil 'keymap)
-(with-eval-after-load 'yatex
-  (keymap-set YaTeX-mode-map "C-c o" 'overleaf-command-map))
 #+end_src
 
 *** flyspell
@@ -2937,11 +2967,6 @@ libghostty-vt を使う端末エミュレータ。~M-x ghostel~ で起動する�
   (keymap-set ghostel-char-mode-map "C-t" nil)
   (keymap-set ghostel-mode-map "C-c [" #'ghostel-copy-mode)
   (keymap-set ghostel-readonly-mode-map "q" #'ghostel-readonly-exit))
-#+end_src
-
-** arto
-#+begin_src emacs-lisp
-(setq arto-path (expand-file-name "~/Applications/Home Manager Apps/Arto.app/"))
 #+end_src
 
 ** parquet-view

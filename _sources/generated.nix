@@ -121,18 +121,6 @@
     };
     date = "2026-08-01";
   };
-  emcas-arto = {
-    pname = "emcas-arto";
-    version = "e6ff578dd53b545ae120331997ff1c85df0c93de";
-    src = fetchFromGitHub {
-      owner = "arto-app";
-      repo = "arto.el";
-      rev = "e6ff578dd53b545ae120331997ff1c85df0c93de";
-      fetchSubmodules = false;
-      sha256 = "sha256-mztAwebNal2wWlF05PaAaxkHek/UkJR5uQdNcBaYx1k=";
-    };
-    date = "2026-02-01";
-  };
   mocword = {
     pname = "mocword";
     version = "096316545837ca70498023486390f74f6b7c8fd3";

@@ -34,7 +34,6 @@ in
     beacon
     color-identifiers-mode
     packages.nano-modeline
-    packages.arto
     packages.rsync-mode
     packages.emacs-egui
     packages.kei-lisp
@@ -65,7 +64,6 @@ in
 
     # langs
     packages.yatex
-    overleaf
     packages.typst-ts-mode
     nix-mode
     rust-mode
