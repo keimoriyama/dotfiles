@@ -151,17 +151,6 @@ def journal_path(root: Path, date: dt.date) -> Path:
     return root / "journal" / f"{date:%Y%m%d}.org"
 
 
-def journal_day_heading(date: dt.date) -> str:
-    return f"* {date:%A}, {date:%m/%d/%Y}\n"
-
-
-def journal_entry(title: str, body: str, now: dt.datetime) -> str:
-    text = f"** {now:%H:%M} {title}\n"
-    if body.strip():
-        text += body.rstrip("\n") + "\n"
-    return text
-
-
 def node_titles(path: Path) -> tuple[str | None, tuple[str, ...]]:
     title, aliases = None, ()
     with path.open(encoding="utf-8", errors="replace") as handle:
@@ -223,19 +212,6 @@ def command_journal(root: Path, args: argparse.Namespace) -> None:
     sys.stdout.write(path.read_text(encoding="utf-8"))
 
 
-def command_journal_add(root: Path, args: argparse.Namespace) -> None:
-    now = dt.datetime.now()
-    path = journal_path(root, now.date())
-    body = "" if sys.stdin.isatty() else sys.stdin.read()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    prefix = "" if path.exists() else journal_day_heading(now.date())
-    if path.exists() and not path.read_text(encoding="utf-8").endswith("\n"):
-        prefix = "\n"
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(prefix + journal_entry(args.title, body, now))
-    print(relative(root, path))
-
-
 def command_node(root: Path, args: argparse.Namespace) -> None:
     query = args.query.casefold()
     for path in iter_org_files(root, args.include_archive):
@@ -265,10 +241,6 @@ def build_parser() -> argparse.ArgumentParser:
     journal = sub.add_parser("journal", help="journal を読む")
     journal.add_argument("date", nargs="?", help="YYYY-MM-DD (省略時は今日)")
     journal.set_defaults(handler=command_journal)
-
-    journal_add = sub.add_parser("journal-add", help="今日の journal に追記する (本文は標準入力)")
-    journal_add.add_argument("title")
-    journal_add.set_defaults(handler=command_journal_add)
 
     node = sub.add_parser("node", help="org-roam ノードをタイトルと別名で探す")
     node.add_argument("query")

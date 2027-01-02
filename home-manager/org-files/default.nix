@@ -49,24 +49,11 @@ in {
           # root からの相対パスを受け取る
           cat "$root/$1"
           ;;
-        append)
-          # 標準入力を root からの相対パスへ追記する。ファイルがなければ作る。
-          # 絶対パスと .. を含むパスは root の外に出るので拒否する。
-          path="''${1:-}"
-          case "$path" in
-          "" | /* | *..*)
-            echo "org-files $cmd: 相対パスを root 配下で指定すること" >&2
-            exit 2
-            ;;
-          esac
-          mkdir -p "$(dirname "$root/$path")"
-          cat >>"$root/$path"
-          ;;
-        todo | agenda | journal | journal-add | node)
+        todo | agenda | journal | node)
           exec ${orgQuery} "$cmd" "$@"
           ;;
         *)
-          echo "usage: org-files {root|list|search|cat|append|todo|agenda|journal|journal-add|node} [args...]" >&2
+          echo "usage: org-files {root|list|search|cat|todo|agenda|journal|node} [args...]" >&2
           exit 2
           ;;
         esac

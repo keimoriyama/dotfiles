@@ -16,8 +16,9 @@
   削除はファイル単位の `rm <file>` か `rmdir`、SSH ホストの解決は `ssh -G <host>` を使う。
 
 - 予定・タスク・締め切り・研究の進み具合・論文・過去のメモや決定に触れる依頼では、作業の前に org ノートを確認する。
-  org ノート (`~/ghq/github.com/keimoriyama/org-files/`) は `org-files` コマンドで任意のディレクトリから読み書きする。
-  `org-files todo` / `agenda` / `journal` / `node` / `search` を使い、詳細は org-notes スキルに従う。
+  org ノート (`~/ghq/github.com/keimoriyama/org-files/`) は `org-files` コマンドで任意のディレクトリから読み、書き込みはファイルを直接編集する。
+  `org-files todo` / `agenda` / `journal` / `node` / `search` を使い、編集方法などの詳細は org-notes スキルに従う。
+
 
 - 英語から日本語へ翻訳するときは、汎用モデルで訳さず `sarashina translate` を使う。
   原文は引数展開を避けて標準入力から渡す (`printf '%s' "$text" | sarashina translate`)。

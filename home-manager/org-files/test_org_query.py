@@ -10,8 +10,6 @@ from org_query import (
     agenda_entries,
     first_occurrence_on_or_after,
     iter_headings,
-    journal_day_heading,
-    journal_entry,
     node_titles,
     parse_heading,
     parse_plannings,
@@ -98,13 +96,6 @@ def test_agenda_omits_overdue_when_range_excludes_today() -> None:
     today = D(2026, 12, 17)
     overdue = heading("TODO", Planning("DEADLINE", D(2026, 12, 1), None, None))
     assert agenda_entries([overdue], D(2026, 12, 20), D(2026, 12, 20), today) == []
-
-
-def test_journal_format_matches_org_journal() -> None:
-    now = dt.datetime(2026, 12, 17, 9, 5)
-    assert journal_day_heading(now.date()) == "* Thursday, 12/17/2026\n"
-    assert journal_entry("進捗", "本文\n", now) == "** 09:05 進捗\n本文\n"
-    assert journal_entry("見出しだけ", "", now) == "** 09:05 見出しだけ\n"
 
 
 def test_node_titles_reads_title_and_quoted_aliases(tmp_path: Path) -> None:
